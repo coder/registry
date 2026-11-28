@@ -18,7 +18,7 @@ const scripts = join(import.meta.dir, "scripts");
 const fixtures = join(import.meta.dir, "tests", "fixtures");
 const workspaceId = "0a1b2c3d-4e5f-4000-8000-000000000001";
 const otherWorkspace = "99999999-0000-4000-8000-000000000000";
-const apiKey = "bxd_testkey";
+const apiKey = "test-api-key";
 const agentToken = "agent-token-123";
 
 // Fake boxd CLI. Machines live in $FAKE/machines as "name|id|labels" lines.
