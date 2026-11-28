@@ -7,11 +7,11 @@
 #   workspace create  -> machine_create.sh  (new machine, labelled with the workspace id)
 #   workspace start   -> agent_start.sh     (wake the machine, start the Coder agent)
 #   workspace stop    -> agent_stop.sh      (stop the agent, hibernate the machine)
+#   workspace delete  -> machine_destroy.sh (delete the machine)
 #
 # A failed start hibernates the machine again, and boxd hibernates a machine
 # that sees no network traffic for idle_hibernate_timeout seconds, so a machine
 # left running outside a Coder build does not run for ever.
-#   workspace delete  -> machine_destroy.sh (delete the machine)
 #
 # The scripts find a workspace's machine by its coder-workspace-id label, not
 # by name. Destroy provisioners can only read `self`, so every value they need

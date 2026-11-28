@@ -28,7 +28,7 @@ The scripts find a workspace's machine by its `coder-workspace-id` label, so the
 
 ## Prerequisites
 
-1. A boxd account and an API key. Create the key in the [boxd console](https://app.boxd.sh?ref=registry) under API keys, or with `boxd auth keys create coder`. The key is fenced to one boxd organization, and the machines are created there.
+1. A boxd account and an API key. Create the key in the [boxd console](https://app.boxd.sh?ref=registry) under API keys, or with `boxd auth keys create coder`. The key is fenced to one boxd organization, and the machines are created there. A member key acts as the person who made it. An org key (`--kind org`) belongs to the organization itself and works with its shared machines.
 2. The Coder provisioner needs `bash`, `curl` and outbound HTTPS to `boxd.sh` and `app.boxd.sh`. The official Coder image has all of this.
 3. Workspaces dial out to your Coder access URL, so machines must be able to reach it over the internet.
 

@@ -36,6 +36,7 @@ label_of() { echo "$1" | tr ',' '\\n' | sed -n 's/^coder-workspace-id=//p'; }
 case "\${args[0]} \${args[1]}" in
   "machine list")
     [ "\${FIXTURES:-}" = 1 ] && { cat "$FIXTURE_DIR/machine-list.json"; exit 0; }
+    [ "\${EMPTY_FIXTURE:-}" = 1 ] && { cat "$FIXTURE_DIR/machine-list-empty.json"; exit 0; }
     [ "\${GARBAGE_LIST:-}" = 1 ] && { echo '[{"name":"coder-x"}]'; exit 0; }
     want="\${args[3]#coder-workspace-id=}"
     first=1
@@ -258,6 +259,12 @@ describe("machine lookup", () => {
     expect(r.calls).toContain(
       "--region nyc machine remove 11111111-2222-4333-8444-555555555555 --confirm --json",
     );
+  });
+
+  test("reads the real CLI's empty list as no machine", () => {
+    const r = run("machine_destroy.sh", { EMPTY_FIXTURE: "1" });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain("nothing to delete");
   });
 
   test("takes the top-level id, not a nested one", () => {
