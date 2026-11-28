@@ -56,6 +56,10 @@ run "defaults" {
     condition     = length(terraform_data.agent) == 1
     error_message = "A started workspace must run the agent."
   }
+  assert {
+    condition     = var.idle_hibernate_timeout == 3600
+    error_message = "Machines must hibernate on their own after an hour without traffic by default."
+  }
 }
 
 run "stopped_workspace_keeps_machine" {
@@ -116,4 +120,24 @@ run "rejects_bad_prefix" {
   }
 
   expect_failures = [var.machine_name_prefix]
+}
+
+run "rejects_bad_labels" {
+  command = plan
+
+  variables {
+    machine_labels = { "Team" = "a,b" }
+  }
+
+  expect_failures = [var.machine_labels]
+}
+
+run "rejects_negative_hibernate_timeout" {
+  command = plan
+
+  variables {
+    idle_hibernate_timeout = -1
+  }
+
+  expect_failures = [var.idle_hibernate_timeout]
 }

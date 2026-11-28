@@ -14,17 +14,17 @@ The template has no boxd Terraform provider. It calls the [boxd CLI](https://doc
 
 ## How the workspace maps to the machine
 
-| Workspace | Machine                                                               |
-| --------- | --------------------------------------------------------------------- |
-| Create    | A new machine is created and labelled with the workspace id.          |
-| Start     | The machine wakes and the Coder agent starts as a systemd service.    |
-| Stop      | The agent stops and the machine hibernates. Disk and memory are kept. |
-| Delete    | The machine is deleted, with its disk.                                |
+| Workspace | Machine                                                            |
+| --------- | ------------------------------------------------------------------ |
+| Create    | A new machine is created and labelled with the workspace id.       |
+| Start     | The machine wakes and the Coder agent starts as a systemd service. |
+| Stop      | The agent stops and the machine hibernates.                        |
+| Delete    | The machine is deleted, with its disk.                             |
 
 The scripts find a workspace's machine by its `coder-workspace-id` label, so they never act on a machine another workspace created. A build that is retried after a failure picks up the machine it already made.
 
 > [!IMPORTANT]
-> Everything in the machine survives a stop, including files outside your home directory and installed packages. Only deleting the workspace deletes the machine.
+> The whole disk survives a stop, including files outside your home directory and installed packages. Processes started from the workspace (terminals, code-server, dev servers) stop with the agent. Only deleting the workspace deletes the machine.
 
 ## Prerequisites
 
@@ -47,16 +47,22 @@ The key stays a template variable on the Coder server. It never enters a workspa
 
 ## Isolation
 
-Machines are created isolated by default: they join no private network, cannot reach other machines in your boxd organization, and carry no boxd credentials. Set `isolated = false` only if workspaces need to talk to other boxd machines. People who can see the machines of that organization in boxd can also reach these machines, so use an organization meant for your Coder workspaces.
+Machines are created isolated by default: they join no private network, cannot reach other machines in your boxd organization, and get no boxd access of their own. Environment variables and secrets you set for the organization in boxd still reach their commands and SSH sessions.
+
+Set `isolated = false` only if you trust every workspace user with your boxd organization. A machine that is not isolated has its own boxd access, which reaches the rest of the organization, so a user could act on other workspaces' machines from inside theirs.
+
+People who can see the organization's machines in boxd can also reach these machines. Use an organization meant for your Coder workspaces.
 
 ## Cost
 
-A running machine is billed for its size. A hibernated machine, which is what a stopped workspace is, bills only for the disk it has written. Hibernated machines still count toward your organization's machine limit. boxd's own idle timers are turned off on these machines, so Coder's autostop decides when a workspace stops. See [boxd pricing](https://boxd.sh/pricing?ref=registry).
+A running machine is billed for its size. A hibernated machine, which is what a stopped workspace is, bills only for the disk it has written. Hibernated machines still count toward your organization's machine limit. See [boxd pricing](https://boxd.sh/pricing?ref=registry).
+
+Coder's autostop decides when a workspace stops. As a backstop, boxd hibernates a machine after an hour without network traffic (`idle_hibernate_timeout`). A running agent keeps its machine busy, so this only catches a machine left running outside a Coder build, for example one you woke by hand. A start that fails hibernates the machine again.
 
 ## Troubleshooting
 
 - A build fails with `the boxd API key was refused`: the key is wrong or was revoked.
 - A build fails with a size error: the size is above your organization's quota.
-- The agent does not connect: run `boxd machine exec <machine> -- sudo journalctl -u coder-agent` with your own boxd login. The machine name is shown on the workspace page.
-- Stop and delete builds show no script output. Their provisioners read the API key from Terraform state, which is marked sensitive, so Terraform hides their output. To see why one failed, run the same step by hand from `scripts/` with the same environment variables.
-- If a workspace whose first build failed is deleted, Terraform skips the delete script. Look for a leftover machine with `boxd machine list --label coder-workspace-id=<workspace id>`.
+- The agent does not connect: find the machine with `boxd machine list --label coder-workspace-id=<workspace id>` (the label is shown on the workspace page) and run `boxd machine exec <machine> -- sudo journalctl -u coder-agent` with your own boxd login.
+- If a workspace whose first build failed is deleted, Terraform skips the delete script. Look for a leftover machine with the same `boxd machine list` command.
+- Stop and delete builds use the API key stored in the workspace's Terraform state by its last start. When you rotate the key, push a template version with the new key and keep the old key valid until every workspace has been updated to that version.

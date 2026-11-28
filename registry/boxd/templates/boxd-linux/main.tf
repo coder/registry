@@ -7,6 +7,10 @@
 #   workspace create  -> machine_create.sh  (new machine, labelled with the workspace id)
 #   workspace start   -> agent_start.sh     (wake the machine, start the Coder agent)
 #   workspace stop    -> agent_stop.sh      (stop the agent, hibernate the machine)
+#
+# A failed start hibernates the machine again, and boxd hibernates a machine
+# that sees no network traffic for idle_hibernate_timeout seconds, so a machine
+# left running outside a Coder build does not run for ever.
 #   workspace delete  -> machine_destroy.sh (delete the machine)
 #
 # The scripts find a workspace's machine by its coder-workspace-id label, not
@@ -14,10 +18,10 @@
 # is kept in the resource's `input`.
 #
 # Terraform hides all output of a provisioner whose config holds a sensitive
-# value, error messages included. The create-time provisioners therefore get
-# the API key and the agent token through nonsensitive(). Both only go into the
-# script's environment: Terraform does not print environment values, and the
-# scripts never print them either.
+# value, error messages included. The provisioners therefore get the API key
+# and the agent token through nonsensitive(). Both only go into the script's
+# environment: Terraform does not print environment values, and the scripts
+# never print them either.
 
 terraform {
   required_providers {
@@ -53,6 +57,22 @@ variable "machine_labels" {
   description = "Extra labels for every machine, on top of the coder-owner, coder-workspace and coder-workspace-id labels the template sets."
   type        = map(string)
   default     = {}
+  validation {
+    condition = alltrue([
+      for k, v in var.machine_labels : can(regex("^[a-z0-9._/-]+$", k)) && !strcontains(v, ",")
+    ])
+    error_message = "Label keys use lowercase letters, digits, '.', '_', '/' and '-'. Values cannot contain commas."
+  }
+}
+
+variable "idle_hibernate_timeout" {
+  description = "Seconds without network traffic after which boxd hibernates a machine on its own. A running workspace's agent keeps its machine busy, so this only catches machines left running outside a Coder build. 0 turns it off."
+  type        = number
+  default     = 3600
+  validation {
+    condition     = var.idle_hibernate_timeout >= 0 && floor(var.idle_hibernate_timeout) == var.idle_hibernate_timeout
+    error_message = "Use a whole number of seconds, 0 or more."
+  }
 }
 
 variable "boxd_cli_path" {
@@ -63,7 +83,6 @@ variable "boxd_cli_path" {
 
 provider "coder" {}
 
-data "coder_provisioner" "me" {}
 data "coder_workspace" "me" {}
 data "coder_workspace_owner" "me" {}
 
@@ -176,6 +195,7 @@ resource "terraform_data" "machine" {
       VCPU             = local.vcpu
       MEMORY           = local.memory
       ISOLATED         = tostring(var.isolated)
+      AUTO_HIBERNATE   = tostring(var.idle_hibernate_timeout)
       LABELS           = join(",", [for k, v in local.labels : "${k}=${v}"])
     }
   }
@@ -185,7 +205,7 @@ resource "terraform_data" "machine" {
     interpreter = ["bash", "-c"]
     command     = "bash ${self.input.scripts_dir}/machine_destroy.sh"
     environment = {
-      BOXD_API_KEY = self.input.api_key
+      BOXD_API_KEY = nonsensitive(self.input.api_key)
       BOXD_REGION  = self.input.region
       BOXD_CLI     = self.input.cli_path
       WORKSPACE_ID = self.input.workspace_id
@@ -228,7 +248,7 @@ resource "terraform_data" "agent" {
     interpreter = ["bash", "-c"]
     command     = "bash ${self.input.scripts_dir}/agent_stop.sh"
     environment = {
-      BOXD_API_KEY = self.input.api_key
+      BOXD_API_KEY = nonsensitive(self.input.api_key)
       BOXD_REGION  = self.input.region
       BOXD_CLI     = self.input.cli_path
       WORKSPACE_ID = self.input.workspace_id
@@ -240,8 +260,8 @@ resource "coder_metadata" "machine" {
   resource_id = terraform_data.machine.id
   icon        = "/icon/memory.svg"
   item {
-    key   = "machine"
-    value = local.machine_name
+    key   = "machine label"
+    value = "coder-workspace-id=${local.workspace_id}"
   }
   item {
     key   = "region"
@@ -250,10 +270,6 @@ resource "coder_metadata" "machine" {
   item {
     key   = "size"
     value = "${local.vcpu} vCPU, ${local.memory}iB"
-  }
-  item {
-    key   = "isolated"
-    value = tostring(var.isolated)
   }
 }
 

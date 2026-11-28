@@ -2,8 +2,8 @@
 # Helpers shared by the boxd template scripts. Sourced, not executed.
 #
 # Every script runs on the Coder provisioner (local-exec). It needs bash,
-# curl, sed and sha256sum (or shasum), which the official Coder image has.
-# The boxd CLI is a static binary: it is downloaded once per provisioner,
+# curl, sed, grep and sha256sum (or shasum), which the official Coder image
+# has. The boxd CLI is a static binary: it is downloaded once per provisioner,
 # checked against the sha256 in its manifest, and kept in a cache directory.
 
 BOXD_DOWNLOADS="https://boxd.sh/downloads/cli"
@@ -23,9 +23,15 @@ sha256_of() {
   fi
 }
 
-# json_field KEY: first "KEY": "value" string in the JSON on stdin.
+# json_field KEY: first "KEY": "value" string in flat JSON on stdin.
 json_field() {
   sed -n "s/.*\"$1\" *: *\"\\([^\"]*\\)\".*/\\1/p" | head -n 1
+}
+
+# json_top_field KEY: "KEY": "value" at the top level of the CLI's
+# pretty-printed object (two-space indent), never from a nested object.
+json_top_field() {
+  sed -n "s/^  \"$1\": *\"\\([^\"]*\\)\".*/\\1/p" | head -n 1
 }
 
 # Puts an executable boxd CLI in BOXD_BIN. Uses BOXD_CLI when it is set.
@@ -44,7 +50,8 @@ boxd_install_cli() {
     *) die "no boxd CLI build for $(uname -s) $(uname -m); install it and set boxd_cli_path" ;;
   esac
 
-  manifest=$(curl -fsSL --retry 3 "$BOXD_DOWNLOADS/latest-$platform.json") \
+  manifest=$(curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+    "$BOXD_DOWNLOADS/latest-$platform.json") \
     || die "could not fetch $BOXD_DOWNLOADS/latest-$platform.json"
   url=$(printf '%s' "$manifest" | json_field url)
   sha=$(printf '%s' "$manifest" | json_field sha256)
@@ -59,7 +66,7 @@ boxd_install_cli() {
 
   log "downloading the boxd CLI ($platform)"
   tmp=$(mktemp "$BOXD_STATE_DIR/boxd.XXXXXX")
-  if ! curl -fsSL --retry 3 "$url" -o "$tmp"; then
+  if ! curl -fsSL --retry 3 --connect-timeout 10 --max-time 600 "$url" -o "$tmp"; then
     rm -f "$tmp"
     die "could not download $url"
   fi
@@ -77,7 +84,7 @@ boxd_login() {
   [ -n "${BOXD_API_KEY:-}" ] || die "boxd_api_key is empty"
   local resp code body
   resp=$(printf '{"api_key":"%s"}' "$BOXD_API_KEY" \
-    | curl -sS --retry 3 -X POST "$BOXD_AUTH_URL" \
+    | curl -sS --retry 3 --connect-timeout 10 --max-time 60 -X POST "$BOXD_AUTH_URL" \
       -H 'Content-Type: application/json' --data-binary @- -w '\n%{http_code}') \
     || die "could not reach $BOXD_AUTH_URL"
   code=$(printf '%s' "$resp" | tail -n 1)
@@ -94,22 +101,35 @@ boxd_setup() {
   : "${BOXD_REGION:?BOXD_REGION is not set}"
   BOXD_STATE_DIR="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/coder-boxd"
   mkdir -p "$BOXD_STATE_DIR"
+  # macOS has no timeout(1); coreutils installs it as gtimeout.
+  BOXD_TIMEOUT_BIN=""
+  if command -v timeout > /dev/null 2>&1; then
+    BOXD_TIMEOUT_BIN="timeout"
+  elif command -v gtimeout > /dev/null 2>&1; then
+    BOXD_TIMEOUT_BIN="gtimeout"
+  fi
   boxd_install_cli
   boxd_login
 }
 
-# boxd_cli ARGS...: runs the CLI with the token, the region and a time limit.
-# HOME points at the cache dir so a boxd login elsewhere on this host is never
-# used. stdin is closed unless the caller redirects it.
+# boxd_cli ARGS...: runs the CLI with the token, the region and a time limit
+# (BOXD_TIMEOUT seconds, default 300). HOME points at the cache dir so a boxd
+# login elsewhere on this host is never used. Callers close stdin.
 boxd_cli() {
-  HOME="$BOXD_STATE_DIR" timeout "${BOXD_TIMEOUT:-300}" \
-    "$BOXD_BIN" --region "$BOXD_REGION" "$@"
+  if [ -n "$BOXD_TIMEOUT_BIN" ]; then
+    HOME="$BOXD_STATE_DIR" "$BOXD_TIMEOUT_BIN" "${BOXD_TIMEOUT:-300}" \
+      "$BOXD_BIN" --region "$BOXD_REGION" "$@"
+  else
+    HOME="$BOXD_STATE_DIR" "$BOXD_BIN" --region "$BOXD_REGION" "$@"
+  fi
 }
 
 # machine_find WORKSPACE_ID: finds the machine labelled with this workspace id
 # and sets MACHINE_ID and MACHINE_NAME. Both stay empty when there is none.
 # The label, not the name, is the handle: a script never touches a machine
-# another workspace created, and renaming the prefix later changes nothing.
+# another workspace created, and changing the name prefix later changes
+# nothing. Output it cannot read stops the script instead of reading as
+# "no machine".
 machine_find() {
   local list names count json
   MACHINE_ID=""
@@ -120,21 +140,31 @@ machine_find() {
   names=$(printf '%s\n' "$list" | sed -n 's/^    "name": *"\([^"]*\)".*/\1/p')
   count=$(printf '%s' "$names" | grep -c . || true)
   if [ "$count" -eq 0 ]; then
+    if [ "$(printf '%s' "$list" | tr -d ' \t\r\n')" != "[]" ]; then
+      die "could not read the machine list from the boxd CLI"
+    fi
     return
   fi
-  [ "$count" -eq 1 ] || die "$count machines carry coder-workspace-id=$1: $(echo "$names" | tr '\n' ' ')"
+  if [ "$count" -ne 1 ]; then
+    die "$count machines carry coder-workspace-id=$1: $(printf '%s' "$names" | tr '\n' ' ')"
+  fi
+
+  json=$(boxd_cli machine get "$names" --json < /dev/null) \
+    || die "could not read machine $names"
+  if ! printf '%s\n' "$json" | grep -q "^    \"coder-workspace-id\": *\"$1\""; then
+    die "machine $names does not carry coder-workspace-id=$1, not touching it"
+  fi
+  MACHINE_ID=$(printf '%s\n' "$json" | json_top_field id)
+  [ -n "$MACHINE_ID" ] || die "no id in the details of machine $names"
   MACHINE_NAME="$names"
-  json=$(boxd_cli machine get "$MACHINE_NAME" --json < /dev/null) \
-    || die "could not read machine $MACHINE_NAME"
-  MACHINE_ID=$(printf '%s' "$json" | json_field id)
-  [ -n "$MACHINE_ID" ] || die "no id in the details of machine $MACHINE_NAME"
 }
 
-# wait_for_exec ID: waits until the machine runs commands.
+# wait_for_exec ID: waits up to 120 seconds until the machine runs commands.
 wait_for_exec() {
-  local _
-  for _ in $(seq 1 60); do
-    if boxd_cli machine exec "$1" -- true < /dev/null > /dev/null 2>&1; then
+  local deadline=$((SECONDS + 120))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    if BOXD_TIMEOUT=20 boxd_cli machine exec "$1" --timeout 10 -- true \
+      < /dev/null > /dev/null 2>&1; then
       return 0
     fi
     sleep 2
