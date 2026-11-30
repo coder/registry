@@ -10,7 +10,7 @@ tags: [ide, editor, devcontainers, ipad]
 
 Add **Open in OrrisDev** to an existing Terraform-managed Dev Container. The module registers an external launcher and an owner-private subdomain app for an already installed OrrisDev helper. Both attach to the selected container's sub-agent.
 
-The module installs no software and creates no workspace or Dev Container. Prepare the container, signed trusted helper, persistent storage and private wildcard HTTPS ingress first. Credentials are entered separately in OrrisDev; none belong in Terraform or launch URLs.
+The module installs no software and creates no workspace or Dev Container. Prepare the Dev Container with the trusted OrrisDev Feature, persistent storage and wildcard HTTPS ingress first. Credentials are entered separately in OrrisDev; none belong in Terraform or launch URLs.
 
 ```tf
 module "open_in_orrisdev" {
@@ -26,10 +26,10 @@ module "open_in_orrisdev" {
 }
 ```
 
-Use the public deployment origin and the exact configuration/folder reported by Coder. The default helper URL is `https://localhost:8443`; set it to the helper's actual configured loopback HTTPS port. Use unique app slugs for multiple containers. Keep both resources on `subagent_id`, rather than the parent agent.
+Use the public deployment origin and the exact configuration/folder reported by Coder. The helper listens on `http://localhost:8443` by default, with Coder serving the app route over HTTPS. Set `helper_loopback_url` if your helper uses a different loopback port or is configured for HTTPS. Use unique app slugs for multiple containers. Keep both resources on `subagent_id`, rather than the parent agent.
 
 The launcher carries only deployment, workspace UUID, configuration, folder and helper slug. It authorizes nothing. OrrisDev authenticates the account and revalidates the exact container/private helper before attaching. Coder supplies its normal TLS proxy and application authorization behavior.
 
-The two-app configuration is qualified with Coder2.38.7/provider2.20.0 on an iPad simulator. The module has local formatting, provider validation and15 mocked plan-only checks with Terraform1.14.3/provider2.20.0; no apply or broader deployment qualification is claimed. Tests require Terraform1.7 or later.
+The module has 16 mocked, plan-only checks with Terraform 1.14.3 and Coder provider 2.20.0. Running the tests requires Terraform 1.7 or later.
 
 Start/stop, rebuild, helper installation/enrollment and account administration stay with the environment owner. This module supports explicit Terraform-managed Dev Containers; automatically discovered container customizations and path apps are outside its scope.

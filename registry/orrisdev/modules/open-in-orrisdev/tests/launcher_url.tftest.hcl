@@ -46,8 +46,21 @@ run "launcher_url_encodes_all_fields" {
     error_message = "The helper stays private/subdomain/non-external and the launcher stays external."
   }
   assert {
-    condition     = coder_app.open_in_orrisdev[0].url == output.launcher_url && coder_app.orrisdev_helper[0].url == "https://localhost:8443"
+    condition     = coder_app.open_in_orrisdev[0].url == output.launcher_url && coder_app.orrisdev_helper[0].url == "http://localhost:8443"
     error_message = "Outputs must describe the actual app resources."
+  }
+}
+
+run "configured_https_loopback_is_preserved" {
+  command = plan
+
+  variables {
+    helper_loopback_url = "https://127.0.0.1:9443"
+  }
+
+  assert {
+    condition     = coder_app.orrisdev_helper[0].url == "https://127.0.0.1:9443"
+    error_message = "The helper route must use the configured HTTPS loopback URL."
   }
 }
 
@@ -166,7 +179,7 @@ run "rejects_non_loopback_helper_url" {
   command = plan
 
   variables {
-    helper_loopback_url = "https://helper.example.com:8443"
+    helper_loopback_url = "http://helper.example.com:8443"
   }
 
   expect_failures = [var.helper_loopback_url]

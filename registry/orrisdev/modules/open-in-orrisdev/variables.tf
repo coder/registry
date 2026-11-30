@@ -83,13 +83,13 @@ variable "helper_display_name" {
 }
 
 variable "helper_loopback_url" {
-  description = "Trusted helper's configured loopback HTTPS URL. Must stay a loopback address; the helper bearer and tokens are never part of it."
+  description = "OrrisDev helper's configured loopback URL (plain HTTP by default behind Coder's TLS edge; HTTPS also permitted). Must stay a loopback address; helper tokens are never part of it."
   type        = string
-  default     = "https://localhost:8443"
+  default     = "http://localhost:8443"
 
   validation {
-    condition     = can(regex("^https://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?/?$", var.helper_loopback_url)) && try(tonumber(regex(":([0-9]+)/?$", var.helper_loopback_url)[0]) >= 1 && tonumber(regex(":([0-9]+)/?$", var.helper_loopback_url)[0]) <= 65535, true)
-    error_message = "helper_loopback_url must be an https:// loopback URL (localhost or 127.0.0.1, optional port, no path/query/fragment/credentials)."
+    condition     = can(regex("^https?://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?/?$", var.helper_loopback_url)) && try(tonumber(regex(":([0-9]+)/?$", var.helper_loopback_url)[0]) >= 1 && tonumber(regex(":([0-9]+)/?$", var.helper_loopback_url)[0]) <= 65535, true)
+    error_message = "helper_loopback_url must be an http:// or https:// loopback URL (localhost or 127.0.0.1, optional port, no path/query/fragment/credentials)."
   }
 }
 
