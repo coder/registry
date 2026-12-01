@@ -81,7 +81,7 @@ locals {
 
 module "coder_utils" {
   source  = "registry.coder.com/coder/coder-utils/coder"
-  version = "0.0.1"
+  version = "0.0.3"
 
   agent_id            = var.agent_id
   module_directory    = local.module_directory
@@ -98,7 +98,7 @@ resource "coder_script" "start_script" {
   start_blocks_login = false
 
   script = <<-EOT
-    #!/bin/bash
+    #!/usr/bin/env bash
     set -o errexit
     set -o pipefail
 

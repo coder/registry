@@ -85,7 +85,7 @@ The generated namespace README contains placeholder fields (`display_name`, `bio
 - Common variable: `agent_id` (string, required, no default)
 - Common variable: `order` (number, default `null`, controls UI position)
 - Use `locals {}` for computed values: URL normalization, base64 encoding, `file()` script content, config assembly
-- Modules can consume other registry modules via `module` blocks (e.g. `cursor` uses `vscode-desktop-core`, CLI wrappers use `agentapi`). Before consuming a module, read its `main.tf` and `README.md` to understand the full interface: accepted variables, outputs, prerequisites, and runtime requirements. If you are inside the registry repo, read these files directly. Otherwise, read the module's page at `https://registry.coder.com/modules/<namespace>/<module-name>` which includes the full source, README, and variable definitions. Never pass arguments without confirming they exist.
+- Modules can consume other registry modules via `module` blocks (e.g. `cursor` uses `vscode-desktop-core`, agent CLI wrappers use `coder-utils`). Before consuming a module, read its `main.tf` and `README.md` to understand the full interface: accepted variables, outputs, prerequisites, and runtime requirements. If you are inside the registry repo, read these files directly. Otherwise, read the module's page at `https://registry.coder.com/modules/<namespace>/<module-name>` which includes the full source, README, and variable definitions. Never pass arguments without confirming they exist.
 - Most modules expose configuration via `variable` blocks, letting the template pass values. Use `coder_parameter` inside a module only when the module needs to present a UI choice directly to the workspace user (e.g. region selectors, IDE pickers).
 - For parameter-only modules (region selectors, etc.), use `dynamic "option"` with `for_each` from a `locals` map and expose an `output` for the selected value.
 - `coder_script` icons use the `/icon/<name>.svg` format. The `display_name` is typically the product name (e.g. "code-server", "Git Clone", "File Browser").
@@ -329,12 +329,12 @@ Cleanup of `*.tfstate` files and `modules-test` Docker containers is handled aut
 | Task             | Command                                               | Scope      |
 | ---------------- | ----------------------------------------------------- | ---------- |
 | Format all       | `bun run fmt`                                         | Repo       |
-| Terraform tests  | `bun run tftest`                                      | Repo       |
-| TypeScript tests | `bun run tstest`                                      | Repo       |
+| Terraform tests  | `bun run check:terraform`                             | Repo       |
+| TypeScript tests | `bun run check:typescript`                            | Repo       |
 | Single TF test   | `terraform init -upgrade && terraform test -verbose`  | Module dir |
 | Single TS test   | `bun test main.test.ts`                               | Module dir |
 | Validate         | `./scripts/terraform_validate.sh`                     | Repo       |
-| ShellCheck       | `bun run shellcheck`                                  | Repo       |
+| ShellCheck       | `bun run check:shellcheck`                            | Repo       |
 | Version bump     | `.github/scripts/version-bump.sh patch\|minor\|major` | Repo       |
 
 ## Version Management
@@ -351,9 +351,9 @@ The script automatically updates `version` references in README usage examples.
 
 Before considering the work complete, verify:
 
-- Tests pass: `bun run tftest` and `bun run tstest`
+- Tests pass: `bun run check:terraform` and `bun run check:typescript` (or `bun check` to run everything)
 - `bun run fmt` has been run
-- `bun run shellcheck` passes if the module includes shell scripts
+- `bun run check:shellcheck` passes if the module includes shell scripts
 - New variables have sensible defaults for backward compatibility
 - Breaking changes are documented if any inputs were removed, defaults changed, or new required variables added
 - Shell scripts handle errors gracefully (`|| echo "Warning..."` for non-fatal failures)

@@ -14,11 +14,10 @@ import {
   runTerraformApply,
   runTerraformInit,
   TerraformState,
-} from "~test";
-import {
+  writeFileContainer,
   extractCoderEnvVars,
   writeExecutable,
-} from "../../../coder/modules/agentapi/test-util";
+} from "~test";
 import path from "path";
 
 interface ModuleScripts {
@@ -148,6 +147,15 @@ const runScripts = async (
           )
           .join(" && ") + " && "
       : "";
+  const runRenderedScript = async (name: string, script: string) => {
+    const target = `/tmp/coder-utils-${name}.sh`;
+    await writeExecutable({
+      containerId: id,
+      filePath: target,
+      content: script,
+    });
+    return execContainer(id, ["bash", "-c", `${envArgs}${target}`]);
+  };
   const ordered: [string, string | undefined][] = [
     ["pre_install", scripts.pre_install],
     ["install", scripts.install],
@@ -155,13 +163,7 @@ const runScripts = async (
   ];
   for (const [name, script] of ordered) {
     if (!script) continue;
-    const target = `/tmp/coder-utils-${name}.sh`;
-    await writeExecutable({
-      containerId: id,
-      filePath: target,
-      content: script,
-    });
-    const resp = await execContainer(id, ["bash", "-c", `${envArgs}${target}`]);
+    const resp = await runRenderedScript(name, script);
     if (resp.exitCode !== 0) {
       console.log(`script ${name} failed:`);
       console.log(resp.stdout);
@@ -170,6 +172,69 @@ const runScripts = async (
     }
   }
 };
+
+const runInstallScript = async (
+  id: string,
+  script: string,
+  env?: Record<string, string>,
+) => {
+  const entries = env ? Object.entries(env) : [];
+  const envArgs = entries
+    .map(([key, value]) => `export ${key}="${value.replace(/"/g, '\\"')}"`)
+    .join(" && ");
+  const target = "/tmp/coder-utils-install.sh";
+  await writeExecutable({ containerId: id, filePath: target, content: script });
+  return execContainer(id, [
+    "bash",
+    "-c",
+    `${envArgs ? `${envArgs} && ` : ""}${target}`,
+  ]);
+};
+
+const writeCurlMock = async (id: string, exitCode = 0) => {
+  await writeExecutable({
+    containerId: id,
+    filePath: "/usr/local/bin/curl",
+    content: [
+      "#!/bin/bash",
+      "printf '%s\\n' \"$*\" > /tmp/codex-curl-args",
+      `if [[ ${exitCode} -ne 0 ]]; then exit ${exitCode}; fi`,
+      "cat /tmp/codex-installer-fixture.sh",
+    ].join("\n"),
+  });
+};
+
+const writeCodexInstaller = async (
+  id: string,
+  options?: { exitCode?: number; installCodex?: boolean },
+) => {
+  const exitCode = options?.exitCode ?? 0;
+  await writeExecutable({
+    containerId: id,
+    filePath: "/tmp/codex-installer-fixture.sh",
+    content: [
+      "#!/bin/sh",
+      'printf "CODEX_INSTALL_DIR=%s\\nCODEX_RELEASE=%s\\nCODEX_NON_INTERACTIVE=%s\\n" "$CODEX_INSTALL_DIR" "$CODEX_RELEASE" "$CODEX_NON_INTERACTIVE" > /tmp/codex-installer-env',
+      "if [ " + exitCode + " -ne 0 ]; then exit " + exitCode + "; fi",
+      ...(options?.installCodex === false
+        ? []
+        : [
+            'mkdir -p "$CODEX_INSTALL_DIR"',
+            "cat > \"$CODEX_INSTALL_DIR/codex\" <<'EOF'",
+            "#!/bin/sh",
+            'if [ "$1" = "--version" ]; then echo "codex test version"; fi',
+            "EOF",
+            'chmod +x "$CODEX_INSTALL_DIR/codex"',
+          ]),
+    ].join("\n"),
+  });
+};
+
+const installLog = (id: string) =>
+  readFileContainer(
+    id,
+    "/home/coder/.coder-modules/coder-labs/codex/logs/install.log",
+  );
 
 const MANAGED_START = "# >>> coder-managed: codex module >>>";
 const MANAGED_END = "# <<< coder-managed: codex module <<<";
@@ -191,6 +256,71 @@ describe("codex", async () => {
     expect(installLog).toContain("Skipping Codex installation");
   });
 
+  test.each([
+    { os: "Linux", bwrap: false, manageConfig: true, warns: true },
+    { os: "Linux", bwrap: false, manageConfig: false, warns: true },
+    { os: "Linux", bwrap: true, manageConfig: true, warns: false },
+    { os: "Darwin", bwrap: false, manageConfig: true, warns: false },
+  ])("sandbox prerequisites %j", async ({ os, bwrap, manageConfig, warns }) => {
+    const { id, scripts } = await setup({
+      moduleVariables: { manage_config: String(manageConfig) },
+    });
+    const absent = await execContainer(id, ["bash", "-c", "command -v bwrap"]);
+    expect(absent.exitCode).toBe(1);
+    await writeExecutable({
+      containerId: id,
+      filePath: "/usr/local/bin/uname",
+      content: `#!/usr/bin/env bash\necho ${os}\n`,
+    });
+    if (bwrap) {
+      await writeExecutable({
+        containerId: id,
+        filePath: "/usr/local/bin/bwrap",
+        content: "#!/usr/bin/env bash\nexit 1\n",
+      });
+    }
+    await runScripts(id, scripts);
+    const log = await installLog(id);
+    expect(log).toContain("Validated existing Codex CLI");
+    expect(log.includes("Warning: Linux sandbox prerequisite")).toBe(warns);
+    if (warns) {
+      expect(log).toContain("bubblewrap (bwrap) was not found on PATH");
+      expect(log).toContain("workspace image or template");
+      expect(log).toContain("unprivileged user namespaces");
+      expect(log).toContain(
+        "https://developers.openai.com/codex/concepts/sandboxing#prerequisites",
+      );
+    }
+  });
+
+  test("user-managed config remains unchanged across repeated installs", async () => {
+    const { id, scripts } = await setup({
+      moduleVariables: { manage_config: "false" },
+    });
+    const configPath = "/home/coder/.codex/config.toml";
+    const original = '# My provider and preferences\nmodel = "custom"\n';
+    await execContainer(id, ["mkdir", "-p", "/home/coder/.codex"]);
+    await writeFileContainer(id, configPath, original);
+    await runScripts(id, scripts);
+    await runScripts(id, scripts);
+    expect(await readFileContainer(id, configPath)).toBe(original);
+    expect(await installLog(id)).toContain("Skipping Codex configuration");
+  });
+
+  test("user-managed config does not create a config directory", async () => {
+    const { id, scripts } = await setup({
+      moduleVariables: { manage_config: "false" },
+    });
+    await runScripts(id, scripts);
+    const result = await execContainer(id, [
+      "test",
+      "!",
+      "-e",
+      "/home/coder/.codex",
+    ]);
+    expect(result.exitCode).toBe(0);
+  });
+
   test("install-codex-version", async () => {
     const version = "0.134.0";
     const { id, coderEnvVars, scripts } = await setup({
@@ -200,22 +330,78 @@ describe("codex", async () => {
         codex_version: version,
       },
     });
+    await writeCodexInstaller(id);
+    await writeCurlMock(id);
     await runScripts(id, scripts, coderEnvVars);
-    const installLog = await readFileContainer(
+    const log = await installLog(id);
+    const curlArgs = await readFileContainer(id, "/tmp/codex-curl-args");
+    expect(log).toContain("Installed Codex CLI: codex test version");
+    expect(log).toContain("Warning: Linux sandbox prerequisite");
+    const installerEnv = await readFileContainer(
       id,
-      "/home/coder/.coder-modules/coder-labs/codex/logs/install.log",
+      "/tmp/codex-installer-env",
     );
-    expect(installLog).toContain(version);
+    expect(curlArgs).toContain("https://chatgpt.com/codex/install.sh");
+    expect(curlArgs).toContain("--retry 2");
+    expect(curlArgs).toContain("--connect-timeout 10");
+    expect(curlArgs).toContain("--max-time 300");
+    expect(installerEnv).toContain("CODEX_INSTALL_DIR=/home/coder/.local/bin");
+    expect(installerEnv).toContain(`CODEX_RELEASE=${version}`);
+    expect(installerEnv).toContain("CODEX_NON_INTERACTIVE=1");
   });
 
   test("openai-api-key", async () => {
     const apiKey = "test-api-key-123";
-    const { coderEnvVars } = await setup({
+    const encodedApiKey = Buffer.from(apiKey).toString("base64");
+    const { id, coderEnvVars, scripts } = await setup({
       moduleVariables: {
         openai_api_key: apiKey,
       },
     });
     expect(coderEnvVars["OPENAI_API_KEY"]).toBe(apiKey);
+    expect(scripts.install).not.toContain(apiKey);
+    expect(scripts.install).not.toContain(encodedApiKey);
+
+    await runScripts(id, scripts, coderEnvVars);
+    expect(await readFileContainer(id, "/tmp/codex-login-stdin")).toBe(apiKey);
+    const log = await installLog(id);
+    expect(log).toContain("codex invoked with: login --with-api-key");
+    expect(log).toContain("Codex authenticated successfully.");
+    expect(log).not.toContain(apiKey);
+    expect(
+      (
+        await execContainer(id, [
+          "bash",
+          "-c",
+          "test ! -e /home/coder/.codex/auth.json",
+        ])
+      ).exitCode,
+    ).toBe(0);
+  });
+
+  test("openai-api-key-authentication-failure-is-terminal", async () => {
+    const apiKey = "test-api-key-failure";
+    const { id, coderEnvVars, scripts } = await setup({
+      moduleVariables: { openai_api_key: apiKey },
+    });
+    const result = await runInstallScript(id, scripts.install, {
+      ...coderEnvVars,
+      CODEX_LOGIN_EXIT_CODE: "7",
+    });
+    expect(result.exitCode).not.toBe(0);
+    const log = await installLog(id);
+    expect(log).toContain("Codex authentication failed.");
+    expect(log).not.toContain("Codex authenticated successfully.");
+    expect(log).not.toContain(apiKey);
+  });
+
+  test("preinstalled-codex-is-required-when-installation-is-disabled", async () => {
+    const { id, scripts } = await setup({ skipCodexMock: true });
+    const result = await runInstallScript(id, scripts.install);
+    expect(result.exitCode).not.toBe(0);
+    const log = await installLog(id);
+    expect(log).toContain("Codex binary was not found or is not executable.");
+    expect(log).not.toContain("Validated existing Codex CLI");
   });
 
   test("base-config-toml", async () => {
@@ -271,6 +457,61 @@ describe("codex", async () => {
     expect(resp).not.toContain("[model_providers.");
     expect(resp).not.toContain("model_reasoning_effort");
   });
+
+  test("CODEX_HOME uses a custom directory containing spaces", async () => {
+    const codexHome = "/home/coder/state/codex home";
+    const baseConfig = 'model_reasoning_effort = "medium"';
+    const { id, scripts } = await setup({
+      moduleVariables: {
+        base_config_toml: baseConfig,
+      },
+    });
+    const defaultConfig = "/home/coder/.codex/config.toml";
+    const original = 'model_reasoning_effort = "high"\n';
+    expect(
+      (await execContainer(id, ["mkdir", "-p", path.dirname(defaultConfig)]))
+        .exitCode,
+    ).toBe(0);
+    await writeFileContainer(id, defaultConfig, original);
+
+    await runScripts(id, scripts, { CODEX_HOME: codexHome });
+    const config = await readFileContainer(id, `${codexHome}/config.toml`);
+    expect(config).toContain(baseConfig);
+    expect(await readFileContainer(id, defaultConfig)).toBe(original);
+  });
+
+  test.each([
+    ["unset", undefined],
+    ["empty", ""],
+  ])(
+    "CODEX_HOME %s falls back to HOME/.codex with spaces",
+    async (_scenario, codexHome) => {
+      const userHome = "/home/coder/home with spaces";
+      const { id, scripts } = await setup();
+      await runScripts(id, scripts);
+
+      // Run the materialized install script directly to isolate config paths
+      // from coder-utils' shell wrapper and explicitly unset CODEX_HOME.
+      const result = await execContainer(id, [
+        "env",
+        "-u",
+        "CODEX_HOME",
+        `HOME=${userHome}`,
+        ...(codexHome === undefined ? [] : [`CODEX_HOME=${codexHome}`]),
+        "/home/coder/.coder-modules/coder-labs/codex/scripts/install.sh",
+      ]);
+      if (result.exitCode !== 0) {
+        console.log(result.stdout);
+        console.log(result.stderr);
+      }
+      expect(result.exitCode).toBe(0);
+      const config = await readFileContainer(
+        id,
+        `${userHome}/.codex/config.toml`,
+      );
+      expect(config).toContain('preferred_auth_method = "apikey"');
+    },
+  );
 
   test("pre-post-install-scripts", async () => {
     const { id, scripts } = await setup({
@@ -424,12 +665,60 @@ describe("codex", async () => {
         install_codex: "true",
       },
     });
+    await writeCodexInstaller(id);
+    await writeCurlMock(id);
     await runScripts(id, scripts, coderEnvVars);
-    const installLog = await readFileContainer(
+    const log = await installLog(id);
+    const curlArgs = await readFileContainer(id, "/tmp/codex-curl-args");
+    expect(log).toContain("Installed Codex CLI: codex test version");
+    const installerEnv = await readFileContainer(
       id,
-      "/home/coder/.coder-modules/coder-labs/codex/logs/install.log",
+      "/tmp/codex-installer-env",
     );
-    expect(installLog).toContain("Installed Codex CLI");
+    expect(curlArgs).toContain("https://chatgpt.com/codex/install.sh");
+    expect(installerEnv).toContain("CODEX_RELEASE=latest");
+  });
+
+  test("codex-download-failure-is-terminal", async () => {
+    const { id, scripts } = await setup({
+      skipCodexMock: true,
+      moduleVariables: { install_codex: "true" },
+    });
+    await writeCodexInstaller(id);
+    await writeCurlMock(id, 28);
+    const result = await runInstallScript(id, scripts.install);
+    expect(result.exitCode).not.toBe(0);
+    const log = await installLog(id);
+    expect(log).toContain("Codex installation failed.");
+    expect(log).not.toContain("Installed Codex CLI");
+  });
+
+  test("codex-installer-failure-is-terminal", async () => {
+    const { id, scripts } = await setup({
+      skipCodexMock: true,
+      moduleVariables: { install_codex: "true" },
+    });
+    await writeCodexInstaller(id, { exitCode: 7 });
+    await writeCurlMock(id);
+    const result = await runInstallScript(id, scripts.install);
+    expect(result.exitCode).not.toBe(0);
+    const log = await installLog(id);
+    expect(log).toContain("Codex installation failed.");
+    expect(log).not.toContain("Installed Codex CLI");
+  });
+
+  test("codex-installer-must-install-an-executable", async () => {
+    const { id, scripts } = await setup({
+      skipCodexMock: true,
+      moduleVariables: { install_codex: "true" },
+    });
+    await writeCodexInstaller(id, { installCodex: false });
+    await writeCurlMock(id);
+    const result = await runInstallScript(id, scripts.install);
+    expect(result.exitCode).not.toBe(0);
+    const log = await installLog(id);
+    expect(log).toContain("Codex binary was not found or is not executable.");
+    expect(log).not.toContain("Installed Codex CLI");
   });
 
   test("mcp-config-remote-path", async () => {

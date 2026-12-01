@@ -13,14 +13,51 @@ Install and configure the [Codex CLI](https://github.com/openai/codex) in your w
 ```tf
 module "codex" {
   source         = "registry.coder.com/coder-labs/codex/coder"
-  version        = "5.3.0"
+  version        = "5.5.2"
   agent_id       = coder_agent.main.id
   openai_api_key = var.openai_api_key
 }
 ```
 
 > [!WARNING]
-> If upgrading from v4.x.x of this module: v5 is a major refactor that drops support for [Coder Tasks](https://coder.com/docs/ai-coder/tasks) and [Boundary](https://coder.com/docs/ai-coder/agent-firewall). Keep using v4.x.x if you depend on them. See the [PR description](https://github.com/coder/registry/pull/879) for a full migration guide.
+> If upgrading from v4.x.x of this module: v5 is a major refactor that drops support for Coder Tasks and [Boundary](https://coder.com/docs/ai-coder/agent-firewall). Keep using v4.x.x if you depend on them. See the [PR description](https://github.com/coder/registry/pull/879) for a full migration guide.
+
+## Linux sandbox prerequisites
+
+The workspace image or template should install the distribution's `bubblewrap`
+package, which provides `bwrap`. Codex uses the first `bwrap` on `PATH`; its bundled
+fallback requires support for unprivileged user namespace creation.
+
+On Ubuntu 24.04, installing the package may not be sufficient: an additional
+AppArmor profile may need to be installed and loaded by the workspace or host
+administrator. Follow OpenAI's [OS-specific sandbox prerequisites](https://developers.openai.com/codex/concepts/sandboxing#prerequisites).
+The module does not install system packages or change host security settings.
+
+After validating the CLI, the module logs a non-fatal warning on Linux when
+`bwrap` is missing, including with `install_codex = false` or `manage_config = false`.
+A successful `codex --version` or a `bwrap` executable on `PATH` does not verify
+that sandboxed commands can run under the workspace's kernel and security policy.
+
+## Existing user-managed configuration
+
+For persistent workspaces where users own their Codex configuration, set
+`manage_config = false`. The module will not create, replace, or edit `config.toml`,
+including on the first run. Installation and binary validation still run, as does
+API-key authentication when explicitly configured. Existing authentication is left in place when no API key is supplied.
+
+```tf
+module "codex" {
+  source        = "registry.coder.com/coder-labs/codex/coder"
+  version       = "5.5.2"
+  agent_id      = coder_agent.main.id
+  manage_config = false
+}
+```
+
+Configuration inputs such as MCP servers, model reasoning effort, custom base TOML,
+and AI Gateway require configuration management to remain enabled. A `workdir` still
+creates the directory when management is disabled, but does not mark it trusted in
+Codex. The default (`manage_config = true`) preserves the existing module behavior.
 
 ## Examples
 
@@ -33,7 +70,7 @@ locals {
 
 module "codex" {
   source         = "registry.coder.com/coder-labs/codex/coder"
-  version        = "5.3.0"
+  version        = "5.5.2"
   agent_id       = coder_agent.main.id
   workdir        = local.codex_workdir
   openai_api_key = var.openai_api_key
@@ -46,7 +83,7 @@ resource "coder_app" "codex" {
   icon         = "/icon/openai.svg"
   open_in      = "slim-window"
   command      = <<-EOT
-    #!/bin/bash
+    #!/usr/bin/env bash
     set -e
     cd "${local.codex_workdir}"
     codex
@@ -64,7 +101,7 @@ resource "coder_app" "codex" {
 ```tf
 module "codex" {
   source            = "registry.coder.com/coder-labs/codex/coder"
-  version           = "5.3.0"
+  version           = "5.5.2"
   agent_id          = coder_agent.main.id
   workdir           = "/home/coder/project"
   enable_ai_gateway = true
@@ -88,7 +125,7 @@ When `enable_ai_gateway = true`, the module configures Codex to use the `aigatew
 ```tf
 module "codex" {
   source         = "registry.coder.com/coder-labs/codex/coder"
-  version        = "5.3.0"
+  version        = "5.5.2"
   agent_id       = coder_agent.main.id
   workdir        = "/home/coder/project"
   openai_api_key = var.openai_api_key
@@ -116,7 +153,7 @@ module "codex" {
 ```
 
 > [!NOTE]
-> Servers configured through `mcp` or `mcp_config_remote_path` are appended to `~/.codex/config.toml`, so they apply to every Codex session in the workspace. Each remote URL should return a body in Codex's native TOML format, e.g.:
+> Servers configured through `mcp` or `mcp_config_remote_path` are appended to `$CODEX_HOME/config.toml` (default: `~/.codex/config.toml`), so they apply to every Codex session in the workspace. Each remote URL should return a body in Codex's native TOML format, e.g.:
 >
 > ```toml
 > [mcp_servers.my-tool]
@@ -134,7 +171,7 @@ The module exposes the `scripts` output: an ordered list of `coder exp sync` nam
 ```tf
 module "codex" {
   source         = "registry.coder.com/coder-labs/codex/coder"
-  version        = "5.3.0"
+  version        = "5.5.2"
   agent_id       = coder_agent.main.id
   openai_api_key = var.openai_api_key
 }
@@ -144,7 +181,7 @@ resource "coder_script" "post_codex" {
   display_name = "Run after Codex install"
   run_on_start = true
   script       = <<-EOT
-    #!/bin/bash
+    #!/usr/bin/env bash
     set -euo pipefail
     trap 'coder exp sync complete post-codex' EXIT
     coder exp sync want post-codex ${join(" ", module.codex.scripts)}
@@ -157,7 +194,13 @@ resource "coder_script" "post_codex" {
 
 ## Configuration
 
+The module writes configuration to `$CODEX_HOME/config.toml` when `CODEX_HOME` is non-empty, and to `$HOME/.codex/config.toml` otherwise. Set `CODEX_HOME` in the environment used by both the install script and the Codex CLI.
+
 When no custom `base_config_toml` is provided, the module uses a minimal default with `preferred_auth_method = "apikey"`. For advanced options, see [Codex config docs](https://developers.openai.com/codex/config-advanced).
+
+When `openai_api_key` is set, the module authenticates with `codex login --with-api-key` over standard input. The key remains in the `OPENAI_API_KEY` workspace environment variable and is not rendered into the install script or written to `auth.json` by the module.
+
+If `install_codex = false`, a working `codex` executable must already be available on `PATH`. Workspace startup fails if the binary is missing or `codex --version` cannot run.
 
 > [!NOTE]
 > Content you add outside the managed block is preserved across workspace restarts. The module structures the file as:
