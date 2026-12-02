@@ -61,7 +61,6 @@ The functions are written for POSIX `sh` and are tested in `sh` (dash), BusyBox 
 - `detect_os`: prints `linux`, `darwin` or `windows`.
 - `is_alpine`: returns 0 on Alpine Linux.
 - `detect_pkg_manager`: prints the first of `apt-get`, `dnf`, `yum`, `zypper`, `apk`, `pacman` and `brew` that is available.
-- `pkg_install <package...>`: installs packages non-interactively with the detected package manager, using `as_root`. A failed `apt-get update` is only a warning.
 
 ### Downloads
 
@@ -89,12 +88,7 @@ The functions are written for POSIX `sh` and are tested in `sh` (dash), BusyBox 
 
 ### VS Code
 
-- `install_vscode_extensions [-d extensions_dir] <cli> <extension...>`: installs extensions with a VS Code-compatible CLI, retrying installs that are rate limited (HTTP 429), and returns 1 if any failed.
 - `vscode_recommendations <file>`: prints the recommended extensions from `.vscode/extensions.json` or a `.code-workspace` file. Requires `jq`.
-
-### Node.js
-
-- `ensure_node <version> <install_root>`: installs the official Node.js build for the current OS and architecture under `install_root`, verified against `SHASUMS256.txt`, and prints its `bin` directory. Reuses an existing copy. Honors `NODE_DIST_URL`.
 
 ### Retries
 

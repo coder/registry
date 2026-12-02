@@ -75,33 +75,3 @@ detect_pkg_manager() (
   done
   return 1
 )
-
-# pkg_install <package...>
-#
-# Installs packages non-interactively with the detected package manager,
-# using as_root for everything except Homebrew. A failed apt-get update is
-# ignored so a stale mirror does not block the install. Package names are
-# passed through unchanged, so callers must handle names that differ between
-# distributions.
-pkg_install() (
-  if [ "$#" -eq 0 ]; then
-    log_error "usage: pkg_install <package...>"
-    return 2
-  fi
-  if ! manager=$(detect_pkg_manager); then
-    log_error "no supported package manager found to install: $*"
-    return 1
-  fi
-  case "$manager" in
-    apt-get)
-      as_root apt-get update -qq || log_warn "apt-get update failed, continuing with existing package lists"
-      as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@"
-      ;;
-    dnf) as_root dnf install -y -q "$@" ;;
-    yum) as_root yum install -y -q "$@" ;;
-    zypper) as_root zypper --non-interactive install "$@" ;;
-    apk) as_root apk add --no-cache "$@" ;;
-    pacman) as_root pacman -Sy --noconfirm "$@" ;;
-    brew) brew install "$@" ;;
-  esac
-)

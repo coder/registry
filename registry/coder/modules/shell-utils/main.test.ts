@@ -21,9 +21,6 @@ let base: string;
 let server: ReturnType<typeof Bun.serve>;
 const hits: Record<string, number> = {};
 
-const nodeArch = process.arch === "arm64" ? "arm64" : "x64";
-const nodeName = `node-v1.0.0-linux-${nodeArch}`;
-
 const which = (name: string) => {
   const path = Bun.which(name);
   if (!path) throw new Error(`${name} is required to run these tests`);
@@ -113,20 +110,7 @@ beforeAll(async () => {
   libraryPath = join(root, "library.sh");
   await writeFile(libraryPath, String(state.outputs.library.value));
 
-  const build = join(root, "node-build");
-  await mkdir(join(build, nodeName, "bin"), { recursive: true });
-  await writeFile(
-    join(build, nodeName, "bin", "node"),
-    "#!/bin/sh\necho v1.0.0\n",
-    { mode: 0o755 },
-  );
-  const tarball = join(root, "node.tar.gz");
-  const tar = Bun.spawnSync(["tar", "-czf", tarball, "-C", build, nodeName]);
-  if (tar.exitCode !== 0) throw new Error(tar.stderr.toString());
-  const tarBytes = await readFile(tarball);
-  const sha = new Bun.CryptoHasher("sha256").update(tarBytes).digest("hex");
-
-  const routes: Record<string, (hit: number) => Response> = {
+  const routes: Record<string, () => Response> = {
     "/hello": () => new Response("hello\n"),
     "/installer.sh": () =>
       new Response(
@@ -137,12 +121,6 @@ beforeAll(async () => {
       new Response(
         '{\n  "url": "https://example.com",\n  "tag_name": "v1.2.3",\n  "name": "Release 1.2.3"\n}\n',
       ),
-    [`/node/v1.0.0/${nodeName}.tar.gz`]: () => new Response(tarBytes),
-    "/node/v1.0.0/SHASUMS256.txt": () =>
-      new Response(`${sha}  ${nodeName}.tar.gz\n`),
-    [`/badnode/v1.0.0/${nodeName}.tar.gz`]: () => new Response(tarBytes),
-    "/badnode/v1.0.0/SHASUMS256.txt": () =>
-      new Response(`${"0".repeat(64)}  ${nodeName}.tar.gz\n`),
   };
 
   server = Bun.serve({
@@ -155,7 +133,7 @@ beforeAll(async () => {
         return new Response("", { status: hit >= 3 ? 200 : 503 });
       }
       const route = routes[pathname];
-      return route ? route(hit) : new Response("not found\n", { status: 404 });
+      return route ? route() : new Response("not found\n", { status: 404 });
     },
   });
   base = `http://127.0.0.1:${server.port}`;
@@ -282,44 +260,6 @@ describe.each(SHELLS)("shell-utils (%s)", (_name, shell) => {
       expect(
         (await run(shell, rc("detect_pkg_manager"), { PATH: none })).stdout,
       ).toBe("rc=1\n");
-    });
-
-    it("pkg_install uses apt-get and tolerates a failed update", async () => {
-      const log = join(await tempDir("log"), "calls");
-      const bin = await stubDir(
-        {
-          id: "echo 0",
-          "apt-get": `echo "apt-get $*" >> "${log}"\n[ "$1" = update ] && exit 1\nexit 0`,
-        },
-        ["env"],
-      );
-      const r = await run(shell, rc("pkg_install tmux git"), { PATH: bin });
-      expect(r.stdout).toBe("rc=0\n");
-      expect(r.stderr).toContain("apt-get update failed");
-      expect(await readFile(log, "utf8")).toBe(
-        "apt-get update -qq\napt-get install -y -qq tmux git\n",
-      );
-    });
-
-    it("pkg_install uses dnf", async () => {
-      const log = join(await tempDir("log"), "calls");
-      const bin = await stubDir({
-        id: "echo 0",
-        dnf: `echo "dnf $*" >> "${log}"`,
-      });
-      const r = await run(shell, rc("pkg_install tmux"), { PATH: bin });
-      expect(r.stdout).toBe("rc=0\n");
-      expect(await readFile(log, "utf8")).toBe("dnf install -y -q tmux\n");
-    });
-
-    it("pkg_install fails without a package manager or packages", async () => {
-      const bin = await stubDir({ id: "echo 0" });
-      const r = await run(
-        shell,
-        `${rc("pkg_install tmux")}; ${rc("pkg_install")}`,
-        { PATH: bin },
-      );
-      expect(r.stdout).toBe("rc=1\nrc=2\n");
     });
   });
 
@@ -624,64 +564,6 @@ describe.each(SHELLS)("shell-utils (%s)", (_name, shell) => {
   });
 
   describe("vscode", () => {
-    const cliStub = (log: string, counter: string) => `echo "$*" >> "${log}"
-case "$*" in
-  *bad.ext*) echo "Extension 'bad.ext' not found." >&2; exit 1 ;;
-  *limited.ext*)
-    echo x >> "${counter}"
-    if [ "$(wc -l < "${counter}")" -le 1 ]; then echo "Server returned 429" >&2; exit 1; fi ;;
-esac
-echo "installed"`;
-
-    it("install_vscode_extensions passes the extensions dir and skips empty IDs", async () => {
-      const dir = await tempDir("vscode");
-      const bin = await stubDir({
-        code: cliStub(join(dir, "log"), join(dir, "count")),
-      });
-      const r = await run(
-        shell,
-        `install_vscode_extensions -d "$DIR/ext" "${bin}/code" a.b "" c.d; install_vscode_extensions "${bin}/code" e.f`,
-        { DIR: dir },
-      );
-      expect(r.exitCode).toBe(0);
-      expect(await readFile(join(dir, "log"), "utf8")).toBe(
-        [
-          `--extensions-dir=${dir}/ext --force --install-extension a.b`,
-          `--extensions-dir=${dir}/ext --force --install-extension c.d`,
-          "--force --install-extension e.f",
-          "",
-        ].join("\n"),
-      );
-    });
-
-    it("install_vscode_extensions continues after a failure and reports it", async () => {
-      const dir = await tempDir("vscode");
-      const bin = await stubDir({
-        code: cliStub(join(dir, "log"), join(dir, "count")),
-      });
-      const r = await run(
-        shell,
-        rc(`install_vscode_extensions "${bin}/code" bad.ext a.b`),
-      );
-      expect(r.stdout).toContain("rc=1");
-      expect(r.stderr).toContain("failed to install extension bad.ext");
-      expect(await countLines(join(dir, "log"))).toBe(2);
-    });
-
-    it("install_vscode_extensions retries rate-limited installs", async () => {
-      const dir = await tempDir("vscode");
-      const bin = await stubDir({
-        code: cliStub(join(dir, "log"), join(dir, "count")),
-      });
-      const r = await run(
-        shell,
-        rc(`install_vscode_extensions "${bin}/code" limited.ext`),
-      );
-      expect(r.stdout).toContain("rc=0");
-      expect(r.stderr).toContain("retrying in 5s");
-      expect(await countLines(join(dir, "count"))).toBe(2);
-    }, 20000);
-
     it("vscode_recommendations reads extensions.json and .code-workspace", async () => {
       const dir = await tempDir("vscode");
       await writeFile(
@@ -698,38 +580,6 @@ echo "installed"`;
         { DIR: dir },
       );
       expect(r.stdout).toBe("a.b\nc.d\ne.f\n");
-    });
-  });
-
-  describe("node", () => {
-    it("ensure_node downloads, verifies and reuses Node.js", async () => {
-      const dir = await tempDir("node");
-      const tarball = `/node/v1.0.0/${nodeName}.tar.gz`;
-      const before = hits[tarball] ?? 0;
-      const env = { DIR: dir, NODE_DIST_URL: `${base}/node` };
-      const r = await run(
-        shell,
-        'bin=$(ensure_node v1.0.0 "$DIR/node") && echo "$bin" && "$bin/node"',
-        env,
-      );
-      expect(r.exitCode).toBe(0);
-      expect(r.stdout).toBe(`${dir}/node/${nodeName}/bin\nv1.0.0\n`);
-      expect(hits[tarball]).toBe(before + 1);
-
-      const again = await run(shell, 'ensure_node 1.0.0 "$DIR/node"', env);
-      expect(again.stdout).toBe(`${dir}/node/${nodeName}/bin\n`);
-      expect(hits[tarball]).toBe(before + 1);
-    });
-
-    it("ensure_node rejects a checksum mismatch", async () => {
-      const dir = await tempDir("node");
-      const r = await run(shell, rc('ensure_node 1.0.0 "$DIR/node"'), {
-        DIR: dir,
-        NODE_DIST_URL: `${base}/badnode`,
-      });
-      expect(r.stdout).toBe("rc=1\n");
-      expect(r.stderr).toContain("checksum mismatch");
-      expect(existsSync(join(dir, "node", nodeName))).toBe(false);
     });
   });
 
