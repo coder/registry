@@ -106,7 +106,7 @@ const countLines = async (path: string) =>
 beforeAll(async () => {
   await runTerraformInit(import.meta.dir);
   const state = await runTerraformApply(import.meta.dir, {});
-  root = await mkdtemp(join(tmpdir(), "shell-utils-"));
+  root = await mkdtemp(join(tmpdir(), "lib-shell-utils-"));
   libraryPath = join(root, "library.sh");
   await writeFile(libraryPath, String(state.outputs.library.value));
 
@@ -144,7 +144,7 @@ afterAll(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-describe.each(SHELLS)("shell-utils (%s)", (_name, shell) => {
+describe.each(SHELLS)("lib-shell-utils (%s)", (_name, shell) => {
   describe("core", () => {
     it("command_exists", async () => {
       const r = await run(

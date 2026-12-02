@@ -1,21 +1,21 @@
 ---
-display_name: Shell Utils
+display_name: Lib Shell Utils
 description: Building block that provides reusable POSIX shell functions to module scripts
 icon: ../../../../.icons/coder.svg
 verified: false
 tags: [internal, library]
 ---
 
-# Shell Utils
+# Lib Shell Utils
 
 > [!CAUTION]
 > We do not recommend using this module directly. It is intended primarily for internal use by Coder modules that need shared shell helpers.
 
-The Shell Utils module exposes a library of POSIX `sh` functions as a Terraform output so that modules can share common script logic instead of copying it. It creates no resources; pass `library` into your module's script and load it with `eval`.
+The Lib Shell Utils module exposes a library of POSIX `sh` functions as a Terraform output so that modules can share common script logic instead of copying it. It creates no resources; pass `library` into your module's script and load it with `eval`.
 
 ```tf
-module "shell_utils" {
-  source  = "registry.coder.com/coder/shell-utils/coder"
+module "lib_shell_utils" {
+  source  = "registry.coder.com/coder/lib-shell-utils/coder"
   version = "1.0.0"
 }
 ```
@@ -30,14 +30,14 @@ resource "coder_script" "example" {
   display_name = "Example"
   run_on_start = true
   script = templatefile("${path.module}/run.sh", {
-    SHELL_UTILS_B64 = base64encode(module.shell_utils.library)
+    LIB_SHELL_UTILS_B64 = base64encode(module.lib_shell_utils.library)
   })
 }
 ```
 
 ```sh
 #!/usr/bin/env sh
-eval "$(echo -n '${SHELL_UTILS_B64}' | base64 -d)"
+eval "$(echo -n '${LIB_SHELL_UTILS_B64}' | base64 -d)"
 
 arch=$(detect_arch) || exit 1
 retry_with_backoff -n 3 -- download "https://example.com/tool-linux-$arch" /tmp/tool
