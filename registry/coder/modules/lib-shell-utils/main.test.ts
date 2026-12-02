@@ -10,7 +10,7 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runTerraformApply, runTerraformInit } from "~test";
@@ -27,16 +27,37 @@ const which = (name: string) => {
   return path;
 };
 
+// BusyBox builds with the standalone shell feature (e.g. Ubuntu's
+// busybox-static) run applets such as uname and id in preference to PATH, so
+// tests that stub those commands are skipped for such a shell.
+const honorsPathStubs = (shell: string[]) => {
+  const dir = mkdtempSync(join(tmpdir(), "lib-shell-utils-probe-"));
+  try {
+    writeFileSync(join(dir, "uname"), "#!/bin/sh\necho stub\n", {
+      mode: 0o755,
+    });
+    const probe = Bun.spawnSync([...shell, "-c", "uname"], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+    });
+    return probe.stdout.toString().trim() === "stub";
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 // Every function must behave the same in POSIX sh (dash on Ubuntu), bash,
 // bash with the strict mode most module scripts enable, and BusyBox sh (Alpine)
 // when it is installed.
 const busybox = Bun.which("busybox");
-const SHELLS: [string, string[]][] = [
+const CANDIDATE_SHELLS: [string, string[]][] = [
   ["sh", [which("sh")]],
   ["bash", [which("bash")]],
   ["bash -euo pipefail", [which("bash"), "-euo", "pipefail"]],
   ...(busybox ? [["busybox sh", [busybox, "sh"]] as [string, string[]]] : []),
 ];
+const SHELLS: [string, string[], boolean][] = CANDIDATE_SHELLS.map(
+  ([name, shell]) => [name, shell, honorsPathStubs(shell)],
+);
 
 interface Result {
   exitCode: number;
@@ -144,7 +165,9 @@ afterAll(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-describe.each(SHELLS)("lib-shell-utils (%s)", (_name, shell) => {
+describe.each(SHELLS)("lib-shell-utils (%s)", (_name, shell, stubbable) => {
+  const itStubbed = it.skipIf(!stubbable);
+
   describe("core", () => {
     it("command_exists", async () => {
       const r = await run(
@@ -170,13 +193,13 @@ describe.each(SHELLS)("lib-shell-utils (%s)", (_name, shell) => {
       expect(r.stderr).toBe("ERROR: boom\n");
     });
 
-    it("as_root runs directly as root", async () => {
+    itStubbed("as_root runs directly as root", async () => {
       const bin = await stubDir({ id: "echo 0" });
       const r = await run(shell, "as_root echo hi", { PATH: bin });
       expect(r.stdout).toBe("hi\n");
     });
 
-    it("as_root uses passwordless sudo", async () => {
+    itStubbed("as_root uses passwordless sudo", async () => {
       const bin = await stubDir({
         id: "echo 1000",
         sudo: 'if [ "$1" = -n ] && [ "$2" = true ]; then exit 0; fi\necho "sudo:$*"',
@@ -187,7 +210,7 @@ describe.each(SHELLS)("lib-shell-utils (%s)", (_name, shell) => {
       expect(r.stdout).toBe("sudo:-n echo hi\n");
     });
 
-    it("as_root fails without root or sudo", async () => {
+    itStubbed("as_root fails without root or sudo", async () => {
       const bin = await stubDir({ id: "echo 1000" });
       const r = await run(
         shell,
@@ -200,7 +223,7 @@ describe.each(SHELLS)("lib-shell-utils (%s)", (_name, shell) => {
   });
 
   describe("platform", () => {
-    it.each([
+    itStubbed.each([
       ["x86_64", "amd64 x64 x86_64"],
       ["amd64", "amd64 x64 x86_64"],
       ["aarch64", "arm64 arm64 aarch64"],
@@ -215,20 +238,23 @@ describe.each(SHELLS)("lib-shell-utils (%s)", (_name, shell) => {
       expect(r.stdout).toBe(`${expected}\n`);
     });
 
-    it("detect_arch rejects unknown architectures and styles", async () => {
-      const bin = await stubDir({ uname: UNAME_STUB });
-      const env = { PATH: `${bin}:${process.env.PATH}`, UNAME_M: "armv7l" };
-      const r = await run(shell, rc("detect_arch"), env);
-      expect(r.stdout).toBe("rc=1\n");
-      expect(r.stderr).toContain("unsupported architecture: armv7l");
-      const style = await run(shell, rc("detect_arch rust"), {
-        ...env,
-        UNAME_M: "x86_64",
-      });
-      expect(style.stdout).toBe("rc=2\n");
-    });
+    itStubbed(
+      "detect_arch rejects unknown architectures and styles",
+      async () => {
+        const bin = await stubDir({ uname: UNAME_STUB });
+        const env = { PATH: `${bin}:${process.env.PATH}`, UNAME_M: "armv7l" };
+        const r = await run(shell, rc("detect_arch"), env);
+        expect(r.stdout).toBe("rc=1\n");
+        expect(r.stderr).toContain("unsupported architecture: armv7l");
+        const style = await run(shell, rc("detect_arch rust"), {
+          ...env,
+          UNAME_M: "x86_64",
+        });
+        expect(style.stdout).toBe("rc=2\n");
+      },
+    );
 
-    it.each([
+    itStubbed.each([
       ["Linux", "linux"],
       ["Darwin", "darwin"],
       ["MINGW64_NT-10.0", "windows"],
