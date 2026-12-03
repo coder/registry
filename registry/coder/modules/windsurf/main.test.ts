@@ -22,7 +22,7 @@ describe("windsurf", async () => {
       agent_id: "foo",
     });
     expect(state.outputs.windsurf_url.value).toBe(
-      "windsurf://coder.coder-remote/open?owner=default&workspace=default&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "windsurf://coder.coder-remote/open?owner=default&workspace=default&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
 
     const coder_app = state.resources.find(
@@ -43,7 +43,7 @@ describe("windsurf", async () => {
       folder: "/foo/bar",
     });
     expect(state.outputs.windsurf_url.value).toBe(
-      "windsurf://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "windsurf://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
   });
 
@@ -54,7 +54,7 @@ describe("windsurf", async () => {
       open_recent: true,
     });
     expect(state.outputs.windsurf_url.value).toBe(
-      "windsurf://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "windsurf://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
   });
 
@@ -65,7 +65,7 @@ describe("windsurf", async () => {
       open_recent: false,
     });
     expect(state.outputs.windsurf_url.value).toBe(
-      "windsurf://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "windsurf://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
   });
 
@@ -75,7 +75,7 @@ describe("windsurf", async () => {
       open_recent: true,
     });
     expect(state.outputs.windsurf_url.value).toBe(
-      "windsurf://coder.coder-remote/open?owner=default&workspace=default&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "windsurf://coder.coder-remote/open?owner=default&workspace=default&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
   });
 
