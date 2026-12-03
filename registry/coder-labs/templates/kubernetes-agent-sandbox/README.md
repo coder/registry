@@ -105,6 +105,8 @@ docker buildx build --platform linux/amd64 \
 
 ## Architecture
 
+![agent-sandbox architecture: Coder workspaces run in Sandboxes under gVisor or Kata, a scratch workspace claims a booted Sandbox from a warm pool, and a NetworkPolicy for each workspace limits its egress](../../.images/kubernetes-agent-sandbox-architecture.svg)
+
 - **Persistent home:** Terraform creates a disk, a NetworkPolicy for the profile, a Secret with the agent token, and a Sandbox. Stop deletes everything except the disk. Delete also deletes the disk.
 - **Scratch home:** Terraform creates only a SandboxClaim. agent-sandbox hands it a booted Pod from the warm pool, and the Pod reads the agent token from an annotation. Stop deletes the Pod and its home, so nothing survives a stop.
 - **Policy check:** before the agent starts, the Pod waits until the Kubernetes API server is unreachable, which shows that its NetworkPolicy is in force. It checks again every 5 s and stops the agent if the API server becomes reachable. VPC CNI can apply a new Pod's policy up to 30 s late, and can drop it while the Pod runs.
