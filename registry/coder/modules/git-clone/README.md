@@ -56,7 +56,32 @@ module "git-clone" {
 }
 ```
 
-Each instance clones into its own folder, named after the repository by default, with separate scripts and logs. If two repositories share a name (for example `org-a/api` and `org-b/api`), set `folder_name = each.key` so they don't collide. Outputs are available per repository, for example `module.git-clone["coder"].folder_name`.
+Each instance clones into its own folder, named after the repository by default, with separate scripts and logs. If two repositories share a name (for example `org-a/api` and `org-b/api`), set `folder_name = each.key` so they don't collide.
+
+To use the module outputs, iterate over the module:
+
+```tf
+resource "coder_app" "repo" {
+  for_each     = module.git-clone
+  agent_id     = coder_agent.example.id
+  slug         = each.key
+  display_name = each.value.folder_name
+  url          = each.value.web_url
+  external     = true
+}
+```
+
+To use a specific repository, reference it by key from a resource that also uses `count = data.coder_workspace.me.start_count`:
+
+```tf
+module "code-server" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/coder/code-server/coder"
+  version  = "1.5.0"
+  agent_id = coder_agent.example.id
+  folder   = "/home/${local.username}/${module.git-clone["coder"].folder_name}"
+}
+```
 
 ### Git Authentication
 
