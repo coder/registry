@@ -32,10 +32,7 @@ variable "flake_ref" {
   type        = string
   default     = "https://github.com/coder/nixos-example-flake"
 
-  validation {
-    condition     = can(regex("^(git\\+)?(https?|ssh)://", var.flake_ref)) && !can(regex("[[:cntrl:]]", var.flake_ref)) && !strcontains(var.flake_ref, "#") && (!strcontains(var.flake_ref, "?") || can(regex("\\?ref=[^&#?]+$", var.flake_ref)))
-    error_message = "Use an http(s) or ssh Git URL without control characters, fragments, or query parameters other than ?ref=."
-  }
+
 }
 
 variable "flake_attr" {
@@ -109,7 +106,8 @@ resource "coder_agent" "main" {
   arch  = local.instance.coder_arch
   os    = "linux"
   auth  = "token"
-  # The first boot rebuilds NixOS before starting the agent.
+  order = 0
+  # The builder starts this agent after the first-boot rebuild.
   connection_timeout = 1200
 
   metadata {
@@ -132,14 +130,6 @@ resource "coder_agent" "main" {
     interval     = 600
     timeout      = 30
     script       = "coder stat disk --path $HOME"
-  }
-  # Include staged-but-not-activated generations in the agent metadata.
-  metadata {
-    key          = "nixos"
-    display_name = "NixOS version"
-    interval     = 60
-    timeout      = 10
-    script       = module.nix.version_command
   }
 }
 
@@ -175,28 +165,31 @@ module "git-config" {
 }
 
 locals {
-  instance = module.aws-ec2-instance-type.instances[module.aws-ec2-instance-type.value]
-  nix_arch = local.instance.arch == "arm64" ? "aarch64" : local.instance.arch
+  instance   = module.aws-ec2-instance-type.instances[module.aws-ec2-instance-type.value]
+  nix_arch   = local.instance.arch == "arm64" ? "aarch64" : local.instance.arch
+  flake_attr = replace(var.flake_attr, "$ARCH", local.nix_arch)
 }
 
 module "nix" {
-  source = "./modules/nix"
+  source  = "registry.coder.com/coder-labs/nix/coder"
+  version = "2.0.0"
 
-  flake_ref  = var.flake_ref
-  flake_attr = var.flake_attr
-  arch       = local.nix_arch
+  config = {
+    extra-substituters        = ["https://nix-community.cachix.org"]
+    extra-trusted-public-keys = ["nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="]
+  }
+
+  nixos = {
+    flake_ref   = var.flake_ref
+    flake_attr  = local.flake_attr
+    agent_token = try(coder_agent.main[0].token, "")
+    arch        = local.instance.coder_arch
+  }
 }
 
 module "amazon-init" {
-  source = "./modules/amazon-init"
-
-  agent_token       = try(coder_agent.main[0].token, "")
-  agent_init_script = try(coder_agent.main[0].init_script, "")
-  boot_script       = module.nix.boot_script
-  values            = module.nix.values
-
-  log_display_name = "NixOS"
-  log_icon         = "/icon/nix.svg"
+  source      = "./modules/amazon-init"
+  boot_script = module.nix.boot_script
 }
 
 resource "aws_instance" "dev" {
@@ -230,14 +223,6 @@ resource "coder_metadata" "workspace_info" {
   item {
     key   = "AMI"
     value = aws_instance.dev.ami
-  }
-  item {
-    key   = "Flake URI"
-    value = module.nix.flake_uri
-  }
-  item {
-    key   = "Build logs location"
-    value = module.nix.log_dir
   }
 }
 
