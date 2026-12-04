@@ -21,9 +21,18 @@ has_session() {
   command -v selkies > /dev/null && selkies session --help 2> /dev/null | grep -q '^usage: selkies session'
 }
 
+# From 2.3.0 the packages, the wheel, and the bundle carry Xvfb and PulseAudio
+# in libexec/selkies beside bin/selkies, which `selkies session` runs in place
+# of the workspace's
+bundled() {
+  local exe
+  exe=$(readlink -f "$(command -v selkies)" 2> /dev/null) || return 1
+  [ -x "$(dirname "$(dirname "$exe")")/libexec/selkies/Xvfb" ]
+}
+
 missing=()
 has_session || missing+=("selkies session (Selkies 2.1.0 or later)")
-[ "$ARG_WAYLAND" = true ] || command -v Xvfb > /dev/null || missing+=(Xvfb)
+[ "$ARG_WAYLAND" = true ] || command -v Xvfb > /dev/null || bundled || missing+=(Xvfb)
 if [ $${#missing[@]} -eq 0 ]; then
   echo "Selkies and its display server are installed"
   exit 0
@@ -44,25 +53,28 @@ if [ "$(id -u)" -ne 0 ]; then
   sudo=(sudo)
 fi
 
+# One package of each format serves every distribution; a release before
+# 2.3.0 named its packages after the distribution's release too
 if command -v apt-get > /dev/null; then
-  platform="$${ID:-}$([ "$${ID:-}" = ubuntu ] && echo "$${VERSION_ID:-}" || echo "$${VERSION_CODENAME:-}")-$(dpkg --print-architecture).deb"
+  arch=$(dpkg --print-architecture)
+  platforms=("$arch.deb" "$${ID:-}$([ "$${ID:-}" = ubuntu ] && echo "$${VERSION_ID:-}" || echo "$${VERSION_CODENAME:-}")-$arch.deb")
   apt=("$${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300)
   "$${apt[@]}" update -qq
   install_file=("$${apt[@]}" install -y)
   install_repo=("$${apt[@]}" install -y --no-install-recommends)
   xvfb=xvfb
 elif command -v dnf > /dev/null; then
-  platform="$([ "$${ID:-}" = fedora ] && echo fc || echo "el$${VERSION_ID%%.*}")-$(uname -m).rpm"
+  platforms=("$(uname -m).rpm" "$([ "$${ID:-}" = fedora ] && echo fc || echo "el$${VERSION_ID%%.*}")-$(uname -m).rpm")
   install_file=("$${sudo[@]}" dnf install -y)
   install_repo=("$${sudo[@]}" dnf install -y)
   xvfb=xorg-x11-server-Xvfb
 elif command -v apk > /dev/null; then
-  platform="$(uname -m).apk"
+  platforms=("$(uname -m).apk")
   install_file=("$${sudo[@]}" apk add --allow-untrusted)
   install_repo=("$${sudo[@]}" apk add)
   xvfb=xvfb
 elif command -v pacman > /dev/null; then
-  platform="$(uname -m).pkg.tar.zst"
+  platforms=("$(uname -m).pkg.tar.zst")
   install_file=("$${sudo[@]}" pacman -U --noconfirm)
   install_repo=("$${sudo[@]}" pacman -S --noconfirm --needed)
   xvfb=xorg-server-xvfb
@@ -83,16 +95,23 @@ if ! has_session; then
       exit 1
     fi
   fi
-  file="selkies-$version-$platform"
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   # The package manager reads the file as an unprivileged user of its own
   chmod 755 "$work"
-  echo "Installing Selkies $version ($file)"
-  if ! curl -fsSL -o "$work/$file" "$ARG_RELEASE_URL/download/$version/$file"; then
-    echo "Selkies $version publishes no $file for $${PRETTY_NAME:-this workspace}: install Selkies in the image instead" >&2
+  file=
+  for platform in "$${platforms[@]}"; do
+    if curl -fsSL -o "$work/selkies-$version-$platform" "$ARG_RELEASE_URL/download/$version/selkies-$version-$platform"; then
+      file="selkies-$version-$platform"
+      break
+    fi
+  done
+  if [ -z "$file" ]; then
+    tried=$(printf "selkies-$version-%s or " "$${platforms[@]}")
+    echo "Selkies $version publishes no $${tried% or } for $${PRETTY_NAME:-this workspace}: install Selkies in the image instead" >&2
     exit 1
   fi
+  echo "Installing Selkies $version ($file)"
   # Checked against the release's SHA256SUMS, or, for a release published
   # before it carried one, the digest GitHub records for the asset
   if curl -fsL -o "$work/SHA256SUMS" "$ARG_RELEASE_URL/download/$version/SHA256SUMS"; then
@@ -112,6 +131,10 @@ if ! has_session; then
   fi
 fi
 
+if bundled; then
+  echo "Selkies and its display server are installed"
+  exit 0
+fi
 if [ "$ARG_WAYLAND" != true ] && ! command -v Xvfb > /dev/null; then
   echo "Installing Xvfb"
   "$${install_repo[@]}" "$xvfb"
