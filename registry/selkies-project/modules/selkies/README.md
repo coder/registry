@@ -14,7 +14,7 @@ Stream the workspace's desktop to the browser with [Selkies](https://github.com/
 module "selkies" {
   count               = data.coder_workspace.me.start_count
   source              = "registry.coder.com/selkies-project/selkies/coder"
-  version             = "1.0.0"
+  version             = "1.0.1"
   agent_id            = coder_agent.main.id
   desktop_environment = "xfce"
 }
@@ -29,13 +29,13 @@ module "selkies" {
 
 ## Selkies in the Image
 
-Where the image carries Selkies 2.1.0 or later and Xvfb, the module installs nothing and needs neither `sudo` nor network access, and `install_selkies = false` keeps it that way. Selkies publishes native packages, a Python wheel, and an AppImage; see its [native install guide](https://github.com/selkies-project/selkies/blob/main/docs/native.md).
+Where the image carries Selkies 2.1.0 or later and Xvfb, the module installs nothing and needs neither `sudo` nor network access, and `install_selkies = false` keeps it that way. From 2.3.0, Selkies' native packages, Python wheel, and bundle carry their own Xvfb and PulseAudio, so the image needs nothing else. Selkies also publishes an AppImage and a single executable file; see its [native install guide](https://github.com/selkies-project/selkies/blob/main/docs/native.md).
 
 ```tf
 module "selkies" {
   count               = data.coder_workspace.me.start_count
   source              = "registry.coder.com/selkies-project/selkies/coder"
-  version             = "1.0.0"
+  version             = "1.0.1"
   agent_id            = coder_agent.main.id
   desktop_environment = "xfce"
   install_selkies     = false
@@ -44,13 +44,13 @@ module "selkies" {
 
 ## Installing at Start
 
-Otherwise, the module installs the release's native package, the distribution's Xvfb, and PulseAudio where the workspace has no sound server, as root or with passwordless `sudo`, on the distributions a release publishes packages for (for 2.0.0: Ubuntu 24.04 and 26.04, Debian 12 and 13, Fedora, RHEL 9 and its rebuilds, Alpine, and Arch Linux). `selkies_version` pins a release, and `release_url` points at a mirror laid out like GitHub's releases.
+Otherwise, the module installs the release's native package as root or with passwordless `sudo`. That is one package per format and architecture for every distribution taking the format (`.deb`, `.rpm`, `.apk`, and `.pkg.tar.zst`; glibc 2.17 or newer on x86_64, 2.28 or newer on aarch64, or musl), carrying Xvfb and PulseAudio. A release pinned from before 2.3.0 installs its distribution's package instead, with the distribution's Xvfb and PulseAudio. `selkies_version` pins a release, and `release_url` points at a mirror laid out like GitHub's releases.
 
 ```tf
 module "selkies" {
   count               = data.coder_workspace.me.start_count
   source              = "registry.coder.com/selkies-project/selkies/coder"
-  version             = "1.0.0"
+  version             = "1.0.1"
   agent_id            = coder_agent.main.id
   desktop_environment = "xfce"
   selkies_version     = "2.1.0"
@@ -66,7 +66,7 @@ module "selkies" {
 module "selkies" {
   count               = data.coder_workspace.me.start_count
   source              = "registry.coder.com/selkies-project/selkies/coder"
-  version             = "1.0.0"
+  version             = "1.0.1"
   agent_id            = coder_agent.main.id
   desktop_environment = "labwc"
   wayland             = true
@@ -78,8 +78,8 @@ module "selkies" {
 The module contacts the network only when it installs:
 
 - `<release_url>/latest`, to resolve the latest release without GitHub's rate-limited API, unless `selkies_version` is set.
-- `<release_url>/download/<version>/selkies-<version>-<platform>`, the package, and `<release_url>/download/<version>/SHA256SUMS`, which it is checked against before it is installed. For a release published before it carried that file, the package is checked against the digest GitHub records for it instead, through `api.github.com`.
-- The distribution's package repositories, for Xvfb, PulseAudio, and the package's dependencies.
+- `<release_url>/download/<version>/selkies-<version>-<platform>`, the package (named by architecture, such as `selkies-2.3.0-amd64.deb`, and for a release before 2.3.0 by distribution as well), and `<release_url>/download/<version>/SHA256SUMS`, which it is checked against before it is installed. For a release published before it carried that file, the package is checked against the digest GitHub records for it instead, through `api.github.com`.
+- The distribution's package repositories, for the package's dependencies and, before 2.3.0, Xvfb and PulseAudio.
 
 Once it runs, the browser reaches Selkies through Coder's proxy on the workspace's loopback addresses; no WebRTC, STUN, or TURN server is involved.
 
