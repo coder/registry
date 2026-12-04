@@ -8,7 +8,7 @@ tags: [docker, container, desktop, selkies, gpu]
 
 # Selkies Desktop on Docker
 
-Provision Docker containers as [Coder workspaces](https://coder.com/docs/workspaces) that run [Selkies' desktop image](https://docs.selkies.io/components/desktop-image): an LXQt desktop with Firefox and Google Chrome, streamed to the browser by the [Selkies module](https://registry.coder.com/modules/selkies-project/selkies) with low latency, audio in both directions, and gamepads, and encoded on an NVIDIA GPU where the workspace has one.
+Provision Docker containers as [Coder workspaces](https://coder.com/docs/workspaces) that run [Selkies' desktop image](https://docs.selkies.io/components/desktop-image): Selkies' own desktop (the `selkies-desktop` shell under Selkies' window manager) with Firefox, Google Chrome, and GNOME's applications, streamed to the browser by the [Selkies module](https://registry.coder.com/modules/selkies-project/selkies) with low latency, audio in both directions, and gamepads, and encoded on an NVIDIA GPU where the workspace has one.
 
 ![Selkies desktop in a Coder workspace on an NVIDIA GPU](../../.images/docker-desktop.png)
 
