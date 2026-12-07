@@ -10,8 +10,8 @@ run "defaults" {
   command = plan
 
   assert {
-    condition     = output.pade_version == "v0.4.1"
-    error_message = "pade_version should default to v0.4.1"
+    condition     = output.pade_version == "v0.4.2"
+    error_message = "pade_version should default to v0.4.2"
   }
 
   assert {
@@ -59,7 +59,7 @@ run "defaults" {
   }
 
   assert {
-    condition     = strcontains(local.install_script, "PADE_VERSION='v0.4.1'")
+    condition     = strcontains(local.install_script, "PADE_VERSION='v0.4.2'")
     error_message = "installer should be rendered with the normalized PADE version"
   }
 
@@ -78,16 +78,16 @@ run "version_normalization" {
   command = plan
 
   variables {
-    pade_version = "0.4.1"
+    pade_version = "0.4.2"
   }
 
   assert {
-    condition     = output.pade_version == "v0.4.1"
+    condition     = output.pade_version == "v0.4.2"
     error_message = "pade_version without a leading v should be normalized"
   }
 
   assert {
-    condition     = strcontains(local.install_script, "PADE_VERSION='v0.4.1'")
+    condition     = strcontains(local.install_script, "PADE_VERSION='v0.4.2'")
     error_message = "installer should receive the normalized version"
   }
 }
@@ -96,11 +96,11 @@ run "version_with_prefix_unchanged" {
   command = plan
 
   variables {
-    pade_version = "v0.4.1"
+    pade_version = "v0.4.2"
   }
 
   assert {
-    condition     = output.pade_version == "v0.4.1"
+    condition     = output.pade_version == "v0.4.2"
     error_message = "pade_version with a leading v should be preserved"
   }
 }
