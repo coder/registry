@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+RC_PADE_VERSION='${RC_PADE_VERSION}'
+INSTALL_DIR="$HOME/.local/bin"
+RELEASES_DIR="$HOME/.local/share/coder-modules/after-certainty/rc-pade/releases"
+RELEASE_DIR="$RELEASES_DIR/rc-pade-$RC_PADE_VERSION"
+RC_PADE_BIN="$INSTALL_DIR/rc-pade"
+
+die() {
+  echo "rc-pade-coder: $*" >&2
+  exit 1
+}
+
+say() {
+  echo "rc-pade-coder: $*"
+}
+
+# Require --version to succeed and report exactly RC_PADE_VERSION. Rejects
+# prefix matches and prerelease suffixes.
+version_matches() {
+  local bin="$1"
+  local out status parsed
+  [[ -x "$bin" ]] || return 1
+  set +e
+  out="$("$bin" --version 2>&1)"
+  status=$?
+  set -e
+  [[ "$status" -eq 0 ]] || return 1
+  if [[ "$out" =~ (^|[[:space:]])(v?[0-9]+\.[0-9]+\.[0-9]+)([^0-9.+-]|$) ]]; then
+    parsed="$${BASH_REMATCH[2]}"
+  else
+    return 1
+  fi
+  [[ "$parsed" == v* ]] || parsed="v$parsed"
+  [[ "$parsed" == "$RC_PADE_VERSION" ]]
+}
+
+bind_help_ok() {
+  local bin="$1"
+  local out status
+  [[ -x "$bin" ]] || return 1
+  set +e
+  out="$("$bin" bind --help 2>&1)"
+  status=$?
+  set -e
+  [[ "$status" -eq 0 ]] || return 1
+  [[ "$out" == *"Usage of bind"* ]] || [[ "$out" == *"bind"* ]] || return 1
+  return 0
+}
+
+validate_rc_pade() {
+  local bin="$1"
+  version_matches "$bin" || return 1
+  bind_help_ok "$bin" || return 1
+  return 0
+}
+
+for command in curl tar sha256sum awk find; do
+  command -v "$command" > /dev/null 2>&1 || die "required command not found: $command"
+done
+
+case "$(uname -s)" in
+  Linux) os="linux" ;;
+  *) die "Linux workspaces are required" ;;
+esac
+
+case "$(uname -m)" in
+  x86_64 | amd64) arch="amd64" ;;
+  aarch64 | arm64) arch="arm64" ;;
+  *) die "unsupported workspace architecture: $(uname -m)" ;;
+esac
+
+asset="rc-pade-$RC_PADE_VERSION-$os-$arch.tar.gz"
+base_url="https://github.com/After-Certainty/rc-pade/releases/download/$RC_PADE_VERSION"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+mkdir -p "$INSTALL_DIR" "$RELEASES_DIR"
+
+say "resolving rc-pade $RC_PADE_VERSION ($os/$arch)"
+
+curl --fail --silent --show-error --location --retry 2 \
+  --connect-timeout 10 --max-time 60 \
+  -o "$tmp/SHA256SUMS" "$base_url/SHA256SUMS"
+
+awk -v asset="$asset" '$2 == asset { print }' "$tmp/SHA256SUMS" > "$tmp/SHA256SUMS.asset"
+test -s "$tmp/SHA256SUMS.asset" || die "release checksum does not contain $asset"
+expected_sha="$(awk '{ print $1 }' "$tmp/SHA256SUMS.asset")"
+[[ "$expected_sha" =~ ^[a-f0-9]{64}$ ]] || die "invalid checksum for $asset"
+
+skip_download=0
+if [[ -x "$RELEASE_DIR/rc-pade" && -f "$RELEASE_DIR/.artifact-sha256" ]] \
+  && [[ "$(cat "$RELEASE_DIR/.artifact-sha256")" == "$expected_sha" ]] \
+  && validate_rc_pade "$RELEASE_DIR/rc-pade"; then
+  say "already installed (artifact=$asset digest=$expected_sha)"
+  skip_download=1
+elif [[ -e "$RELEASE_DIR" ]]; then
+  say "cached install invalid or damaged; reinstalling"
+fi
+
+if [[ "$skip_download" -eq 0 ]]; then
+  say "installing rc-pade $RC_PADE_VERSION artifact=$asset"
+  curl --fail --silent --show-error --location --retry 2 \
+    --connect-timeout 10 --max-time 300 \
+    -o "$tmp/$asset" "$base_url/$asset"
+  (cd "$tmp" && sha256sum -c SHA256SUMS.asset)
+
+  mkdir -p "$tmp/extract"
+  tar -xzf "$tmp/$asset" -C "$tmp/extract"
+  rc_pade_binary="$(find "$tmp/extract" -type f -name rc-pade -print -quit)"
+  test -n "$rc_pade_binary" || die "release archive did not contain the rc-pade binary"
+
+  stage="$tmp/payload"
+  mkdir -p "$stage"
+  cp "$rc_pade_binary" "$stage/rc-pade"
+  chmod 0755 "$stage/rc-pade"
+
+  # Validate the staged candidate before recording cache success or replacing
+  # any previous working installation.
+  if ! validate_rc_pade "$stage/rc-pade"; then
+    set +e
+    got="$("$stage/rc-pade" --version 2>&1)"
+    set -e
+    die "staged rc-pade validation failed want=$RC_PADE_VERSION got=$got"
+  fi
+  printf '%s\n' "$expected_sha" > "$stage/.artifact-sha256"
+
+  if [[ -e "$RELEASE_DIR" ]]; then
+    rm -rf "$RELEASE_DIR.old"
+    mv "$RELEASE_DIR" "$RELEASE_DIR.old"
+  fi
+  mv "$stage" "$RELEASE_DIR"
+  rm -rf "$RELEASE_DIR.old"
+fi
+
+ln -sfn "$RELEASE_DIR/rc-pade" "$RC_PADE_BIN"
+[[ -x "$RC_PADE_BIN" ]] || die "rc-pade missing or not executable at $RC_PADE_BIN"
+if ! validate_rc_pade "$RC_PADE_BIN"; then
+  set +e
+  got="$("$RC_PADE_BIN" --version 2>&1)"
+  set -e
+  die "rc-pade validation failed want=$RC_PADE_VERSION got=$got"
+fi
+
+add_shell_exports() {
+  profile="$1"
+  touch "$profile"
+  grep -qF 'export PATH="$HOME/.local/bin:$PATH"' "$profile" \
+    || printf '\n# after-certainty/rc-pade\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$profile"
+}
+
+add_shell_exports "$HOME/.profile"
+for profile in "$HOME/.bash_profile" "$HOME/.bashrc" "$HOME/.zprofile" "$HOME/.zshrc"; do
+  if [ -f "$profile" ]; then
+    add_shell_exports "$profile"
+  fi
+done
+
+if [ -f "$HOME/.config/fish/config.fish" ]; then
+  grep -qF 'fish_add_path $HOME/.local/bin' "$HOME/.config/fish/config.fish" \
+    || printf '\n# after-certainty/rc-pade\nfish_add_path $HOME/.local/bin\n' >> "$HOME/.config/fish/config.fish"
+fi
+
+export PATH="$INSTALL_DIR:$PATH"
+version_out="$("$RC_PADE_BIN" --version)"
+say "rc_pade_version_output=$version_out"
+# Capture help fully first. Piping the binary through head under pipefail can
+# SIGPIPE (exit 141) once head closes after a few lines of real release output.
+help_out="$("$RC_PADE_BIN" bind --help 2>&1)"
+help_preview="$(awk 'BEGIN{ORS="|"} NR<=5{print}' <<< "$help_out")"
+say "rc_pade_help_bind=$help_preview"
+say "installed $RC_PADE_BIN"

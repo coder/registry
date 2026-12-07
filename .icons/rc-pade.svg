@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <style>
+    :root {
+      color: #18181b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color: #fafafa;
+      }
+    }
+  </style>
+  <path
+    d="M28 96V32H68C84 32 96 44 96 60S84 88 68 88H28"
+    stroke="currentColor"
+    stroke-width="10"
+    stroke-linecap="square"
+    stroke-linejoin="round"
+  />
+  <path d="M28 60H64" stroke="currentColor" stroke-width="8" />
+  <circle cx="64" cy="60" r="8" fill="currentColor" />
+  <path d="M84 96L104 76L116 88" stroke="currentColor" stroke-width="8" stroke-linecap="square" stroke-linejoin="round" />
+</svg>
