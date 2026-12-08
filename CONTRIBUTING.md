@@ -474,7 +474,7 @@ The script will:
 3. Update all version references in the module's README
 4. Show you a summary of changes
 
-**Important**: Run the version bump script for every change to a module, including documentation-only changes. Use `patch` for documentation-only changes.
+**Important**: Run the version bump script for every change to a module, including documentation-only changes.
 
 ---
 
