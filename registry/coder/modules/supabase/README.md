@@ -22,7 +22,7 @@ module "supabase" {
 }
 ```
 
-After workspace start, you can use the Supabase CLI:
+After workspace start, you can use the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started):
 
 ```bash
 supabase --version
