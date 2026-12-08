@@ -104,7 +104,7 @@ output "scripts" {
 
 - Every module MUST have `.tftest.hcl` tests; optional `main.test.ts` for container/script tests
 - README frontmatter: `display_name`, `description`, `icon`, `verified: false`, `tags`
-- Use semantic versioning; bump version via script for any module change, including README-only changes (use `patch`)
+- Use semantic versioning; bump version via script when modifying modules
 - Docker tests require Linux or Colima/OrbStack (not Docker Desktop)
 - Use `tf` (not `hcl`) for code blocks in README; use relative icon paths (e.g., `../../../../.icons/`)
 - **Never include parameter listings or input/output variable tables in module or template READMEs.** This includes workspace parameters declared with `coder_parameter`. The registry automatically parses the Terraform source and displays parameters in a dedicated tab on `registry.coder.com`; input/output documentation is also generated from the source. Duplicating these listings in the README is redundant and creates maintenance drift.
@@ -135,7 +135,7 @@ variable "api_key" {
 
 ## PR Review Checklist
 
-- Version bumped via `.github/scripts/version-bump.sh` for any module change, including README-only changes (patch=bugfix/docs, minor=feature, major=breaking)
+- Version bumped via `.github/scripts/version-bump.sh` if module changed (patch=bugfix, minor=feature, major=breaking)
 - Breaking changes documented: removed inputs, changed defaults, new required variables
 - New variables have sensible defaults to maintain backward compatibility
 - Tests pass (`bun run check:terraform`, `bun run check:typescript`, or `bun check` for everything); add diagnostic logging for test failures
