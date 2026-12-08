@@ -446,15 +446,15 @@ All README files must follow these rules:
 
 ## Versioning Guidelines
 
-When you modify a module, you need to update its version number in the README. Understanding version numbers helps you describe the impact of your changes:
+Any change to a module requires a version bump, including README-only changes. Understanding version numbers helps you describe the impact of your changes:
 
-- **Patch** (1.2.3 → 1.2.4): Bug fixes
+- **Patch** (1.2.3 → 1.2.4): Bug fixes, documentation-only changes
 - **Minor** (1.2.3 → 1.3.0): New features, adding inputs
 - **Major** (1.2.3 → 2.0.0): Breaking changes (removing inputs, changing types)
 
 ### Updating Module Versions
 
-If your changes require a version bump, use the version bump script:
+Use the version bump script:
 
 ```bash
 # For bug fixes
@@ -474,7 +474,7 @@ The script will:
 3. Update all version references in the module's README
 4. Show you a summary of changes
 
-**Important**: Only run the version bump script if your changes require a new release. Documentation-only changes don't need version updates.
+**Important**: Run the version bump script for every change to a module, including documentation-only changes. Use `patch` for documentation-only changes.
 
 ---
 

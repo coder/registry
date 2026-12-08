@@ -339,9 +339,9 @@ Cleanup of `*.tfstate` files and `modules-test` Docker containers is handled aut
 
 ## Version Management
 
-Bump version via `.github/scripts/version-bump.sh` when modifying modules:
+Bump version via `.github/scripts/version-bump.sh` for any module change, including README-only changes:
 
-- `patch`: bugfixes
+- `patch`: bugfixes, documentation-only changes
 - `minor`: new features, new variables with defaults
 - `major`: breaking changes (removed inputs, changed defaults, new required variables)
 
