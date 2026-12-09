@@ -22,7 +22,7 @@ describe("kiro", async () => {
       agent_id: "foo",
     });
     expect(state.outputs.kiro_url.value).toBe(
-      "kiro://coder.coder-remote/open?owner=default&workspace=default&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "kiro://coder.coder-remote/open?owner=default&workspace=default&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
 
     const coder_app = state.resources.find(
@@ -43,7 +43,7 @@ describe("kiro", async () => {
       folder: "/foo/bar",
     });
     expect(state.outputs.kiro_url.value).toBe(
-      "kiro://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "kiro://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
   });
 
@@ -54,7 +54,7 @@ describe("kiro", async () => {
       open_recent: "true",
     });
     expect(state.outputs.kiro_url.value).toBe(
-      "kiro://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "kiro://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
   });
 
