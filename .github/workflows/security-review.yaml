@@ -1,0 +1,55 @@
+# Runs Anthropic's Claude Code security review on pull requests and comments
+# on the lines it flags. It calls Claude through the Coder AI Gateway on
+# cdrstable.dev, so no Anthropic key is stored here.
+#
+# Only same-repo PRs are reviewed. Fork PRs get no secrets, so the action
+# cannot reach the gateway for them. The action is not hardened against
+# prompt injection, and Anthropic says to run it only on trusted PRs.
+#
+# The action reviews a PR once. Later pushes to the same PR are skipped.
+#
+# Required repository secrets:
+#   SCORECARD_CDRSTABLE_TOKEN  cdrstable.dev token for the "registry-scorecard"
+#                              service account, used as the API key for the
+#                              AI Gateway.
+
+name: Security Review
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: security-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  security-review:
+    name: Claude security review
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      ANTHROPIC_BASE_URL: https://cdrstable.dev/api/v2/ai-gateway/anthropic
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Run security review
+        uses: anthropics/claude-code-security-review@main # zizmor: ignore[unpinned-uses] Anthropic publishes no tags
+        with:
+          comment-pr: true
+          claude-api-key: ${{ secrets.SCORECARD_CDRSTABLE_TOKEN }}
+          claude-model: claude-opus-5-5
+          # The action runs from its own directory, so the path must be absolute.
+          custom-security-scan-instructions: ${{ github.workspace }}/.github/security-review/scan-instructions.md
