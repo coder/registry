@@ -35,13 +35,13 @@ Rex for Mac connects over SSH through Coder, so you open no ports and need no Ta
 To check the connection from a terminal on your Mac:
 
 ```sh
-rex -S ssh:// ls < workspace > .coder
+rex -S ssh://my-workspace.coder ls
 ```
 
 The module links `rex` into the directory that Coder adds to the `PATH` of every SSH session, so Rex finds it over a non-interactive SSH connection.
 
 > [!NOTE]
-> Rex for iPhone and iPad add hosts by address and cannot use `coder config-ssh`. They are not supported yet.
+> This module does not set up Rex for iPhone and iPad yet. Rex for iPhone and iPad cannot use Coder SSH. Today they connect over Tailscale, which this module does not configure.
 
 ## Sessions after a restart
 
