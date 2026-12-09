@@ -2,9 +2,10 @@
 //
 // A PR is waiting on its author when the latest comment or review from someone
 // other than the author is newer than the author's latest comment, review, or
-// push. Bots and slash commands such as /scorecard are ignored, and an approval
-// does not count as waiting on the author. PRs with no human feedback yet and
-// PRs opened by bots are never labeled.
+// push. Only feedback from users with triage access or higher counts, so
+// drive-by comments cannot start the clock. Bots and slash commands such as
+// /scorecard are ignored, and an approval does not count as waiting on the
+// author. PRs with no feedback yet and PRs opened by bots are never labeled.
 //
 // - Waiting on the author for DAYS_BEFORE_STALE days: add the stale label.
 // - Still waiting DAYS_BEFORE_CLOSE days after labeling: close the PR.
@@ -22,7 +23,34 @@ const toTime = (value) => (value ? Date.parse(value) : 0);
 
 const isSlashCommand = (body) => (body ?? "").trimStart().startsWith("/");
 
-async function getActivity({ github, owner, repo, pr, staleLabel }) {
+// Returns whether a user has triage access or higher, caching results across
+// PRs. Users without a repository role get read access on public repositories.
+async function canTriage({ github, owner, repo, login, cache }) {
+  if (!cache.has(login)) {
+    cache.set(
+      login,
+      github.rest.repos
+        .getCollaboratorPermissionLevel({ owner, repo, username: login })
+        .then(({ data }) => data.user?.permissions?.triage === true)
+        .catch((error) => {
+          if (error.status === 404) {
+            return false;
+          }
+          throw error;
+        }),
+    );
+  }
+  return cache.get(login);
+}
+
+async function getActivity({
+  github,
+  owner,
+  repo,
+  pr,
+  staleLabel,
+  permissionCache,
+}) {
   const author = pr.user.login;
   const activity = {
     lastAuthorAt: 0,
@@ -31,6 +59,8 @@ async function getActivity({ github, owner, repo, pr, staleLabel }) {
     staleLabeledAt: 0,
   };
 
+  // Feedback from anyone other than the author, filtered by access below.
+  const others = [];
   const record = (user, time, isApproval = false) => {
     const at = toTime(time);
     if (!at || isBot(user)) {
@@ -38,9 +68,8 @@ async function getActivity({ github, owner, repo, pr, staleLabel }) {
     }
     if (user.login === author) {
       activity.lastAuthorAt = Math.max(activity.lastAuthorAt, at);
-    } else if (at > activity.lastOtherAt) {
-      activity.lastOtherAt = at;
-      activity.lastOtherIsApproval = isApproval;
+    } else {
+      others.push({ login: user.login, at, isApproval });
     }
   };
 
@@ -80,6 +109,20 @@ async function getActivity({ github, owner, repo, pr, staleLabel }) {
           );
         }
         break;
+    }
+  }
+
+  // The latest feedback from a user with triage access or higher decides
+  // whether the PR is waiting on its author.
+  others.sort((a, b) => b.at - a.at);
+  for (const other of others) {
+    const login = other.login;
+    if (
+      await canTriage({ github, owner, repo, login, cache: permissionCache })
+    ) {
+      activity.lastOtherAt = other.at;
+      activity.lastOtherIsApproval = other.isApproval;
+      break;
     }
   }
 
@@ -148,6 +191,7 @@ module.exports = async ({ github, context, core }) => {
   const dryRun = process.env.DRY_RUN === "true";
   const now = Date.now();
   let operations = 0;
+  const permissionCache = new Map();
 
   const act = async (description, fn) => {
     operations++;
@@ -181,7 +225,14 @@ module.exports = async ({ github, context, core }) => {
     }
 
     const isStale = pr.labels.some((label) => label.name === staleLabel);
-    const activity = await getActivity({ github, owner, repo, pr, staleLabel });
+    const activity = await getActivity({
+      github,
+      owner,
+      repo,
+      pr,
+      staleLabel,
+      permissionCache,
+    });
     const waitingOnAuthor =
       activity.lastOtherAt > activity.lastAuthorAt &&
       !activity.lastOtherIsApproval;
