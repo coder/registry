@@ -6,6 +6,10 @@
 # cannot reach the gateway for them. The action is not hardened against
 # prompt injection, and Anthropic says to run it only on trusted PRs.
 #
+# The registry-specific rules in .github/security-review/scan-instructions.md
+# are adapted from the Coder Security team's quick-pr-review skill:
+# https://github.com/coder/security-skills/blob/main/skills/quick-pr-review/SKILL.md
+#
 # Every push is reviewed again, so the check always reflects the current code.
 # A HIGH finding fails the job. MEDIUM and LOW findings only leave comments.
 #
