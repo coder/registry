@@ -1,7 +1,7 @@
 ---
 display_name: Rex
 description: Run a Rex server in the workspace, so Rex for Mac shows its sessions next to your other machines.
-icon: ../../../../.icons/superlogical.svg
+icon: ../../../../.icons/rex.svg
 verified: false
 tags: [terminal, helper, agent, cli]
 ---

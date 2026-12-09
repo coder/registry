@@ -85,7 +85,7 @@ locals {
 resource "coder_script" "rex" {
   agent_id     = var.agent_id
   display_name = "Rex"
-  icon         = "/icon/terminal.svg"
+  icon         = "https://raw.githubusercontent.com/coder/registry/main/.icons/rex.svg"
   script = templatefile("${path.module}/run.sh", {
     VERSION         = var.rex_version,
     CHANNEL         = var.channel,
