@@ -6,7 +6,8 @@
 # cannot reach the gateway for them. The action is not hardened against
 # prompt injection, and Anthropic says to run it only on trusted PRs.
 #
-# The action reviews a PR once. Later pushes to the same PR are skipped.
+# Every push is reviewed again, so the check always reflects the current code.
+# A HIGH finding fails the job. MEDIUM and LOW findings only leave comments.
 #
 # Required repository secrets:
 #   SCORECARD_CDRSTABLE_TOKEN  cdrstable.dev token for the "registry-scorecard"
@@ -49,7 +50,25 @@ jobs:
         uses: anthropics/claude-code-security-review@main # zizmor: ignore[unpinned-uses] Anthropic publishes no tags
         with:
           comment-pr: true
+          run-every-commit: true
           claude-api-key: ${{ secrets.SCORECARD_CDRSTABLE_TOKEN }}
           claude-model: claude-opus-5-5
           # The action runs from its own directory, so the path must be absolute.
           custom-security-scan-instructions: ${{ github.workspace }}/.github/security-review/scan-instructions.md
+
+      - name: Fail on high-severity findings
+        run: |
+          if [[ ! -f claudecode-results.json ]]; then
+            echo "::error::The security review produced no results."
+            exit 1
+          fi
+          if jq -e '.error' claudecode-results.json > /dev/null; then
+            echo "::error::The security review failed: $(jq -r '.error' claudecode-results.json)"
+            exit 1
+          fi
+          high=$(jq '[.findings[]? | select(.severity == "HIGH")] | length' claudecode-results.json)
+          if [[ "$high" -gt 0 ]]; then
+            echo "::error::The security review found $high high-severity issue(s). See the review comments on this PR."
+            exit 1
+          fi
+          echo "No high-severity findings."
