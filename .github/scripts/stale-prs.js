@@ -2,8 +2,9 @@
 //
 // A PR is waiting on its author when the latest comment or review from someone
 // other than the author is newer than the author's latest comment, review, or
-// push. Bots are ignored, and an approval does not count as waiting on the
-// author. PRs with no human feedback yet are never labeled.
+// push. Bots and slash commands such as /scorecard are ignored, and an approval
+// does not count as waiting on the author. PRs with no human feedback yet and
+// PRs opened by bots are never labeled.
 //
 // - Waiting on the author for DAYS_BEFORE_STALE days: add the stale label.
 // - Still waiting DAYS_BEFORE_CLOSE days after labeling: close the PR.
@@ -18,6 +19,8 @@ const isBot = (user) =>
   !user || user.type === "Bot" || user.login.endsWith("[bot]");
 
 const toTime = (value) => (value ? Date.parse(value) : 0);
+
+const isSlashCommand = (body) => (body ?? "").trimStart().startsWith("/");
 
 async function getActivity({ github, owner, repo, pr, staleLabel }) {
   const author = pr.user.login;
@@ -48,7 +51,9 @@ async function getActivity({ github, owner, repo, pr, staleLabel }) {
   for (const event of timeline) {
     switch (event.event) {
       case "commented":
-        record(event.user ?? event.actor, event.created_at);
+        if (!isSlashCommand(event.body)) {
+          record(event.user ?? event.actor, event.created_at);
+        }
         break;
       case "reviewed": {
         const state = (event.state ?? "").toLowerCase();
@@ -86,13 +91,28 @@ async function getActivity({ github, owner, repo, pr, staleLabel }) {
     pull_number: pr.number,
     per_page: 100,
   });
-  for (const commit of commits) {
-    if (commit.author?.login === author || commit.committer?.login === author) {
-      activity.lastAuthorAt = Math.max(
-        activity.lastAuthorAt,
-        toTime(commit.commit?.committer?.date),
-      );
-    }
+  const authorCommits = commits.filter(
+    (commit) =>
+      commit.author?.login === author || commit.committer?.login === author,
+  );
+  const lastAuthorCommit = authorCommits.at(-1);
+  if (lastAuthorCommit) {
+    // The commit date is when the commit was made, not when it was pushed, so
+    // an old local commit pushed today would look old. A push creates check
+    // suites for its head commit, so use the earliest one as the push time.
+    const { data } = await github.rest.checks.listSuitesForRef({
+      owner,
+      repo,
+      ref: lastAuthorCommit.sha,
+      per_page: 100,
+    });
+    const suiteTimes = data.check_suites
+      .map((suite) => toTime(suite.created_at))
+      .filter(Boolean);
+    const pushedAt = suiteTimes.length
+      ? Math.min(...suiteTimes)
+      : toTime(lastAuthorCommit.commit?.committer?.date);
+    activity.lastAuthorAt = Math.max(activity.lastAuthorAt, pushedAt);
   }
 
   return activity;
@@ -155,8 +175,13 @@ module.exports = async ({ github, context, core }) => {
       break;
     }
 
-    const activity = await getActivity({ github, owner, repo, pr, staleLabel });
+    // Bot PRs, such as Dependabot or Blink, have no author to wait on.
+    if (isBot(pr.user)) {
+      continue;
+    }
+
     const isStale = pr.labels.some((label) => label.name === staleLabel);
+    const activity = await getActivity({ github, owner, repo, pr, staleLabel });
     const waitingOnAuthor =
       activity.lastOtherAt > activity.lastAuthorAt &&
       !activity.lastOtherIsApproval;

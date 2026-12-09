@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Needed to read check suites, which show when a commit was pushed.
+      checks: read
       # Needed to create the stale label and add or remove it on PRs.
       issues: write
       # Needed to close PRs.
