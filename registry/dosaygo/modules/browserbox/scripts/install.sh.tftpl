@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ARG_IMAGE='${ARG_IMAGE}'
+ARG_PULL_IMAGE='${ARG_PULL_IMAGE}'
+ARG_DOCKER_HOST_B64='${ARG_DOCKER_HOST_B64}'
+
+if [ -n "$${ARG_DOCKER_HOST_B64}" ]; then
+  DOCKER_HOST="$(printf '%s' "$${ARG_DOCKER_HOST_B64}" | base64 -d)"
+  export DOCKER_HOST
+fi
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo "Error: docker CLI not found in PATH. Install Docker inside the workspace or configure DOCKER_HOST." >&2
+  exit 1
+fi
+
+max_attempts="$${BROWSERBOX_DOCKER_WAIT_ATTEMPTS:-15}"
+delay="$${BROWSERBOX_DOCKER_WAIT_DELAY:-2}"
+attempt=1
+
+while ! docker info >/dev/null 2>&1; do
+  if [ "$${attempt}" -ge "$${max_attempts}" ]; then
+    echo "Error: Docker daemon did not become ready after $${max_attempts} attempts." >&2
+    exit 1
+  fi
+  echo "Waiting for Docker daemon (attempt $${attempt}/$${max_attempts})..."
+  sleep "$${delay}"
+  attempt=$((attempt + 1))
+done
+
+if [ "$${ARG_PULL_IMAGE}" = "true" ]; then
+  echo "Pulling BrowserBox image: $${ARG_IMAGE}"
+  docker pull "$${ARG_IMAGE}"
+else
+  echo "Skipping image pull (pull_image = false); checking local image $${ARG_IMAGE}..."
+  if ! docker image inspect "$${ARG_IMAGE}" >/dev/null 2>&1; then
+    echo "Warning: image $${ARG_IMAGE} is not present locally yet. Load it before start." >&2
+  fi
+fi
