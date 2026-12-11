@@ -1,7 +1,7 @@
 <!--
-For changes to what a module does: main.tf, scripts, inputs, or the tool version.
+For changes to what a module does: main.tf, scripts, inputs or the tool version.
 For README, icon, example or test changes only, use module-update.md.
-Open as a draft. Mark it "Ready for review" when the local loop below is done.
+Open as a draft. Mark it "Ready for review" when the local loop is done.
 -->
 
 ## Module change
@@ -12,11 +12,13 @@ Open as a draft. Mark it "Ready for review" when the local loop below is done.
 
 ## Local loop
 
-- [ ] I or an agent scored the module against the [scorecard](https://github.com/coder/registry/blob/main/.github/scorecard/SCORECARD.md), fixed what I could, and pasted the result below. Agents can use the [`module-scorecard`](https://github.com/coder/registry/blob/main/.agents/skills/module-scorecard/SKILL.md) skill.
-- [ ] Tested the change in a Coder workspace
+What I did before asking for review:
+
+- [ ] I ran the [module scorecard](https://github.com/coder/registry/blob/main/.github/scorecard/SCORECARD.md) and pasted the results below
+- [ ] I tested the change end to end in a Coder workspace
 
 **How I tested it:** <!-- What you ran, and a screenshot, video or log. -->
 
-## Scorecard
+## Scorecard results
 
-<!-- The score, what you fixed, and what is left. -->
+<!-- Score it yourself, or have an agent run the module-scorecard skill (.agents/skills/module-scorecard). Include what you fixed and what is left. -->

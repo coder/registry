@@ -1,4 +1,4 @@
-<!-- Open as a draft. Mark it "Ready for review" when the local loop below is done. -->
+<!-- Open as a draft. Mark it "Ready for review" when the local loop is done. -->
 
 ## New template
 
@@ -8,12 +8,11 @@
 
 ## Local loop
 
-- [ ] Pushed the template with `coder templates push`
-- [ ] Added a video, or a set of screenshots, of the critical flow below (required)
+What I did before asking for review:
 
-**Video or screenshots:** <!-- Required. Upload or link them. PRs without them are not reviewed. -->
+- [ ] I pushed the template and tested the create workspace flow end to end
+- [ ] I uploaded a video or screenshots of that test below (required)
 
-They show:
+## Video or screenshots
 
-1. Creating a workspace from the template.
-2. The critical flow: the main thing a user picks this template for, done end to end from the Coder dashboard. For example, open the included IDE and run the project, or connect to the desktop.
+<!-- Show creating a workspace from the template, then using it. For example: open the included IDE and run the project, or connect to the desktop. -->

@@ -1,4 +1,4 @@
-<!-- Open as a draft. Mark it "Ready for review" when the local loop below is done. -->
+<!-- Open as a draft. Mark it "Ready for review" when the local loop is done. -->
 
 ## New module
 
@@ -8,16 +8,16 @@
 
 ## Local loop
 
-- [ ] I or an agent scored the module against the [scorecard](https://github.com/coder/registry/blob/main/.github/scorecard/SCORECARD.md), fixed what I could, and pasted the result below. Agents can use the [`module-scorecard`](https://github.com/coder/registry/blob/main/.agents/skills/module-scorecard/SKILL.md) skill.
-- [ ] Added a video, or a set of screenshots, of the critical flow below (required)
+What I did before asking for review:
 
-**Video or screenshots:** <!-- Required. Upload or link them. PRs without them are not reviewed. -->
+- [ ] I ran the [module scorecard](https://github.com/coder/registry/blob/main/.github/scorecard/SCORECARD.md) and pasted the results below
+- [ ] I tested the create workspace flow and this module's functionality end to end
+- [ ] I uploaded a video or screenshots of that test below (required)
 
-They show:
+## Video or screenshots
 
-1. Creating a workspace from a template that uses the module.
-2. The critical flow: the main thing a user adds this module for, done end to end from the Coder dashboard. For an IDE, open it and edit a file. For an AI agent, give it a task and see the result. For an auth module, sign in and use the credential.
+<!-- Show creating a workspace, then the main thing a user adds this module for. For example: open the IDE and edit a file, or give the agent a task and see the result. -->
 
-## Scorecard
+## Scorecard results
 
-<!-- The score, what you fixed, and what is left. -->
+<!-- Score it yourself, or have an agent run the module-scorecard skill (.agents/skills/module-scorecard). Include what you fixed and what is left. -->
