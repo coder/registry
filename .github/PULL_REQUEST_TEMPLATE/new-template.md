@@ -1,34 +1,19 @@
-<!--
-Open this PR as a draft. Mark it "Ready for review" only when every box
-below is checked. Maintainers review PRs that are ready for review.
--->
+<!-- Open as a draft. Mark it "Ready for review" when the local loop below is done. -->
 
 ## New template
 
 **Path:** `registry/[namespace]/templates/[template-name]`
 
-### What it does
+<!-- The platform the template targets, and what a workspace includes. -->
 
-<!-- The platform the template targets and what a workspace includes. -->
+## Local loop
 
-### Related issues
+- [ ] Pushed the template with `coder templates push`
+- [ ] Recorded a video of the critical flow and linked it below
 
-<!-- Link the issue or write "None". -->
+**Video:** <!-- Link or upload. -->
 
-### Checklist
+The video shows:
 
-- [ ] I searched the registry and open PRs, and no template already does this
-- [ ] The template has `main.tf` and `README.md` with frontmatter
-- [ ] Modules from the registry are pinned to a version
-- [ ] The template has no hardcoded secrets, and secret inputs are `sensitive = true`
-- [ ] The README icon exists, and a new namespace has an avatar in `.images/`
-- [ ] `bun run fmt` passes
-- [ ] I pushed the template with `coder templates push`, created a workspace from it, and attached a screenshot or video below
-
-### Proof it works
-
-<!-- Screenshot or video of a workspace built from the template. -->
-
-### AI assistance
-
-<!-- Did you use AI tools to write this PR? If yes, which ones and for what? -->
+1. Creating a workspace from the template.
+2. The critical flow: the main thing a user picks this template for, done end to end from the Coder dashboard. For example, open the included IDE and run the project, or connect to the desktop.

@@ -396,7 +396,7 @@ For anything else, the default template applies.
 
 Example: `https://github.com/coder/registry/compare/main...your-user:your-branch?expand=1&template=new-module.md`
 
-Open every PR as a draft. Mark it **Ready for review** only when every box in the checklist is checked. Maintainers review PRs that are ready for review.
+Open every PR as a draft. Each template lists a short local loop: run the scorecard skill, test the change, and for a new module or template, record a video of the critical flow. Mark the PR **Ready for review** when the loop is done. Maintainers review PRs that are ready for review.
 
 ### Running the Scorecard
 
