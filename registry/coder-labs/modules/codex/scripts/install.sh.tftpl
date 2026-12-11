@@ -130,6 +130,39 @@ EOF
   fi
 }
 
+# Print the tables in a previous managed block that the module did not write,
+# such as hook trust, project trust and MCP servers that Codex added at runtime.
+# A table counts as module-written when it, or a parent table, is defined in the
+# newly generated block or in the block recorded on the previous run.
+function extract_runtime_tables() {
+  local previous_block="$1" generated_block="$2" recorded_block="$3"
+  awk -v generated="$${generated_block}" -v recorded="$${recorded_block}" '
+    function table_name(line) {
+      sub(/^[[:space:]]*\[+[[:space:]]*/, "", line)
+      sub(/[[:space:]]*\]+[[:space:]]*(#.*)?$/, "", line)
+      return line
+    }
+    function load_owned(file, line) {
+      while ((getline line < file) > 0) {
+        if (line ~ /^[[:space:]]*\[/) owned[table_name(line)] = 1
+      }
+      close(file)
+    }
+    function is_owned(name, n) {
+      for (n in owned) {
+        if (name == n || index(name, n ".") == 1) return 1
+      }
+      return 0
+    }
+    BEGIN {
+      load_owned(generated)
+      load_owned(recorded)
+    }
+    /^[[:space:]]*\[/ { keep = !is_owned(table_name($0)) }
+    keep { print }
+  ' "$${previous_block}"
+}
+
 function populate_config_toml() {
   if [ "$${ARG_MANAGE_CONFIG}" != "true" ]; then
     echo "Skipping Codex configuration; config.toml remains user-managed."
@@ -140,6 +173,7 @@ function populate_config_toml() {
 
   local MANAGED_START="# >>> coder-managed: codex module >>>"
   local MANAGED_END="# <<< coder-managed: codex module <<<"
+  local recorded_block="$HOME/.coder-modules/coder-labs/codex/managed-config.toml"
 
   # Reject inputs that contain the managed-block markers to prevent embedding
   # spurious markers that would corrupt the block structure on subsequent runs.
@@ -151,8 +185,8 @@ function populate_config_toml() {
   done
 
   # Build managed-block content in a temp file.
-  local managed="" config_tmp=""
-  trap 'rm -f "$${managed:-}" "$${config_tmp:-}"' EXIT
+  local managed="" config_tmp="" previous_block=""
+  trap 'rm -f "$${managed:-}" "$${config_tmp:-}" "$${previous_block:-}"' EXIT
   managed=$(mktemp)
 
   if [ -n "$${ARG_BASE_CONFIG_TOML}" ]; then
@@ -198,10 +232,11 @@ function populate_config_toml() {
   fi
 
   # Preserve user content from the existing config.
-  # user_before = everything before MANAGED_START
-  # user_after  = everything after MANAGED_END
-  # On the first run (no markers), both are empty and the file is written fresh.
-  local existing_config="" user_before="" user_after=""
+  # user_before    = everything before MANAGED_START
+  # user_after     = everything after MANAGED_END
+  # runtime_tables = tables Codex wrote inside the managed block, kept at its end
+  # On the first run (no markers), all are empty and the file is written fresh.
+  local existing_config="" user_before="" user_after="" runtime_tables=""
   if [ -s "$${config_path}" ]; then
     existing_config=$(cat "$${config_path}")
   fi
@@ -212,6 +247,16 @@ function populate_config_toml() {
         user_after=$(printf '%s\n' "$${existing_config}" | awk -v m="$${MANAGED_END}" 'found{print} $0==m{found=1}')
         user_before=$(printf '%s\n' "$${user_before}" | sed '/./,$!d')
         user_after=$(printf '%s\n' "$${user_after}" | sed '/./,$!d')
+        # Without a record of the previous block, tables the module wrote earlier
+        # cannot be told apart from runtime tables, so none are carried over.
+        if [ -s "$${recorded_block}" ]; then
+          previous_block=$(mktemp)
+          printf '%s\n' "$${existing_config}" | awk -v s="$${MANAGED_START}" -v e="$${MANAGED_END}" '$0==e{exit} found{print} $0==s{found=1}' > "$${previous_block}"
+          runtime_tables=$(extract_runtime_tables "$${previous_block}" "$${managed}" "$${recorded_block}" | sed '/./,$!d')
+          if [ -n "$${runtime_tables}" ]; then
+            printf "Keeping tables Codex wrote inside the managed block\n"
+          fi
+        fi
       else
         # Start marker present but end marker missing (file was truncated or hand-edited).
         # Treat everything as user_before to avoid silently deleting data.
@@ -232,11 +277,16 @@ function populate_config_toml() {
     fi
     printf '%s\n' "$${MANAGED_START}"
     cat "$${managed}"
+    if [ -n "$${runtime_tables}" ]; then
+      printf '\n%s\n' "$${runtime_tables}"
+    fi
     printf '%s\n' "$${MANAGED_END}"
     if [ -n "$${user_after}" ]; then
       printf '\n%s\n' "$${user_after}"
     fi
   } > "$${config_tmp}" && mv "$${config_tmp}" "$${config_path}"
+  mkdir -p "$(dirname "$${recorded_block}")"
+  cp "$${managed}" "$${recorded_block}"
   rm -f "$${managed}"
 }
 
