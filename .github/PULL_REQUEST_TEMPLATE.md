@@ -1,36 +1,36 @@
+<!--
+Pick the template that matches your change, and use it instead of this one.
+GitHub does not show a template picker for pull requests, so either:
+
+- add `&template=<file>` to the compare page URL, for example
+  https://github.com/coder/registry/compare/main...your-user:your-branch?expand=1&template=new-module.md
+- or run `gh pr create --draft --template <file>`
+
+Templates:
+
+- new-module.md:      a new module
+- new-template.md:    a new template
+- module-change.md:   changes what an existing module does (main.tf, scripts, inputs)
+- module-update.md:   README, docs, icons, examples or tests of an existing module
+
+For anything else (CI, scripts, repo docs, a template change), fill in this one.
+Open the PR as a draft, and mark it "Ready for review" when the checklist is done.
+-->
+
 ## Description
 
-<!-- Briefly describe what this PR does and why -->
+<!-- What this PR does and why. -->
 
-## Type of Change
+## Related issues
 
-- [ ] New module
-- [ ] New template
-- [ ] Bug fix
-- [ ] Feature/enhancement
-- [ ] Documentation
-- [ ] Other
+<!-- Link the issue or write "None". -->
 
-## Module Information
+## Checklist
 
-<!-- Delete this section if not applicable -->
+- [ ] `bun run fmt` passes
+- [ ] Tests pass (`bun run check`)
+- [ ] I tested the change, and described how below
 
-**Path:** `registry/[namespace]/modules/[module-name]`  
-**New version:** `v1.0.0`  
-**Breaking change:** [ ] Yes [ ] No
+## Testing
 
-## Template Information
-
-<!-- Delete this section if not applicable -->
-
-**Path:** `registry/[namespace]/templates/[template-name]`
-
-## Testing & Validation
-
-- [ ] Tests pass (`bun test`)
-- [ ] Code formatted (`bun fmt`)
-- [ ] Changes tested locally
-
-## Related Issues
-
-<!-- Link related issues or write "None" if not applicable -->
+<!-- How you tested the change. -->

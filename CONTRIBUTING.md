@@ -383,15 +383,39 @@ bun test main.test.ts
 
 ### Using PR Templates
 
-We have different PR templates for different types of contributions. GitHub will show you options to choose from, or you can manually select:
+Pick the template that matches your change. GitHub does not show a template picker for pull requests, so add `&template=<file>` to the compare page URL, or run `gh pr create --draft --template <file>`.
 
-- **New Module**: Use `?template=new_module.md`
-- **New Template**: Use `?template=new_template.md`
-- **Bug Fix**: Use `?template=bug_fix.md`
-- **Feature**: Use `?template=feature.md`
-- **Documentation**: Use `?template=documentation.md`
+| Template           | Use it for                                                                         |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| `new-module.md`    | A new module                                                                       |
+| `new-template.md`  | A new template                                                                     |
+| `module-change.md` | A change to what an existing module does: `main.tf`, scripts, inputs or outputs    |
+| `module-update.md` | README, docs, icons, examples or tests of an existing module, with no code changes |
 
-Example: `https://github.com/coder/registry/compare/main...your-branch?template=new_module.md`
+For anything else, the default template applies.
+
+Example: `https://github.com/coder/registry/compare/main...your-user:your-branch?expand=1&template=new-module.md`
+
+Open every PR as a draft. Mark it **Ready for review** only when every box in the checklist is checked. Maintainers review PRs that are ready for review.
+
+### Running the Scorecard
+
+Module PRs ask for a [scorecard](.github/scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling and offline readiness with a language model:
+
+```bash
+bun run scorecard [namespace]/[module-name]
+```
+
+It prints the scorecard and changes nothing. Coder staff can use a Coder token in `SCORECARD_CODER_TOKEN`. Contributors outside Coder can use any OpenAI-compatible endpoint and their own key:
+
+```bash
+SCORECARD_BASE_URL=https://api.anthropic.com/v1 \
+  SCORECARD_MODEL=[model-name] \
+  ANTHROPIC_API_KEY=[your-key] \
+  bun run scorecard [namespace]/[module-name]
+```
+
+Paste the summary table and the overall score into the PR.
 
 ---
 

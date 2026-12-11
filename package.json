@@ -8,6 +8,7 @@
     "check:validate": "./scripts/terraform_validate.sh",
     "check:shellcheck": "./scripts/shellcheck_validate.sh",
     "check": "bun run check:validate && bun run check:shellcheck && bun run check:terraform && bun run check:typescript",
+    "scorecard": "bun run .github/scorecard/score-modules.ts --dry-run --modules",
     "update-version": "./update-version.sh"
   },
   "devDependencies": {
