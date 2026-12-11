@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ARG_IMAGE='${ARG_IMAGE}'
+ARG_CONTAINER_NAME='${ARG_CONTAINER_NAME}'
+ARG_PORT='${ARG_PORT}'
+ARG_ACCEPT_AGREEMENT='${ARG_ACCEPT_AGREEMENT}'
+ARG_TLS_MODE='${ARG_TLS_MODE}'
+ARG_SUDOLESS='${ARG_SUDOLESS}'
+ARG_HOSTNAME='${ARG_HOSTNAME}'
+ARG_SERVICE_HOSTS_B64='${ARG_SERVICE_HOSTS_B64}'
+ARG_DATA_DIR_B64='${ARG_DATA_DIR_B64}'
+ARG_SHM_SIZE='${ARG_SHM_SIZE}'
+ARG_ADD_SYS_NICE='${ARG_ADD_SYS_NICE}'
+ARG_LICENSE_KEY_FILE_B64='${ARG_LICENSE_KEY_FILE_B64}'
+ARG_DOCKER_HOST_B64='${ARG_DOCKER_HOST_B64}'
+
+if [ -n "$${ARG_DOCKER_HOST_B64}" ]; then
+  DOCKER_HOST="$(printf '%s' "$${ARG_DOCKER_HOST_B64}" | base64 -d)"
+  export DOCKER_HOST
+fi
+
+if [ "$${ARG_ACCEPT_AGREEMENT}" != "true" ]; then
+  echo "BrowserBox agreement not accepted (accept_agreement must be true)." >&2
+  echo "Review https://dosaygo.com/terms.txt and https://github.com/BrowserBox/BrowserBox/blob/main/LICENSE.md before enabling." >&2
+  exit 2
+fi
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo "Error: docker CLI not found in PATH." >&2
+  exit 1
+fi
+
+LICENSE_KEY_FILE_PATH=""
+if [ -n "$${ARG_LICENSE_KEY_FILE_B64}" ]; then
+  LICENSE_KEY_FILE_PATH="$(printf '%s' "$${ARG_LICENSE_KEY_FILE_B64}" | base64 -d)"
+  if [ ! -r "$${LICENSE_KEY_FILE_PATH}" ]; then
+    echo "Error: license_key_file is not readable at $${LICENSE_KEY_FILE_PATH}" >&2
+    exit 1
+  fi
+else
+  RESOLVED_LICENSE_KEY="$${BROWSERBOX_LICENSE_KEY:-$${LICENSE_KEY:-}}"
+  if [ -z "$${RESOLVED_LICENSE_KEY}" ]; then
+    echo "Error: BrowserBox requires a commercial license key (set license_key, license_key_file, or BROWSERBOX_LICENSE_KEY)." >&2
+    echo "Get a license or 7-day evaluation at https://browserbox.io" >&2
+    exit 1
+  fi
+  export LICENSE_KEY="$${RESOLVED_LICENSE_KEY}"
+fi
+
+RESOLVED_LOGIN_TOKEN="$${BROWSERBOX_LOGIN_TOKEN:-$${LOGIN_TOKEN:-}}"
+if [ -n "$${RESOLVED_LOGIN_TOKEN}" ]; then
+  export LOGIN_TOKEN="$${RESOLVED_LOGIN_TOKEN}"
+fi
+
+DATA_DIR="$(printf '%s' "$${ARG_DATA_DIR_B64}" | base64 -d)"
+case "$${DATA_DIR}" in
+  '$HOME'/*) DATA_DIR="$${HOME}$${DATA_DIR#\$HOME}" ;;
+  '$HOME') DATA_DIR="$${HOME}" ;;
+  '~'/*) DATA_DIR="$${HOME}$${DATA_DIR#\~}" ;;
+  '~') DATA_DIR="$${HOME}" ;;
+esac
+
+mkdir -p "$${DATA_DIR}"
+DATA_DIR_ABS="$(cd "$${DATA_DIR}" && pwd)"
+
+max_attempts="$${BROWSERBOX_DOCKER_WAIT_ATTEMPTS:-15}"
+delay="$${BROWSERBOX_DOCKER_WAIT_DELAY:-2}"
+attempt=1
+
+while ! docker info >/dev/null 2>&1; do
+  if [ "$${attempt}" -ge "$${max_attempts}" ]; then
+    echo "Error: Docker daemon did not become ready after $${max_attempts} attempts." >&2
+    exit 1
+  fi
+  echo "Waiting for Docker daemon (attempt $${attempt}/$${max_attempts})..."
+  sleep "$${delay}"
+  attempt=$((attempt + 1))
+done
+
+docker rm -f "$${ARG_CONTAINER_NAME}" >/dev/null 2>&1 || true
+
+docker_args=(
+  -d
+  --name "$${ARG_CONTAINER_NAME}"
+  --restart unless-stopped
+  --stop-timeout 300
+  --shm-size "$${ARG_SHM_SIZE}"
+  -p "127.0.0.1:$${ARG_PORT}:$${ARG_PORT}"
+  -v "$${DATA_DIR_ABS}:/home/bbuser"
+  -e "PORT=$${ARG_PORT}"
+  -e "BBX_TEST_AGREEMENT=true"
+  -e "BBX_TLS_MODE=$${ARG_TLS_MODE}"
+  -e "BBX_SUDOLESS=$${ARG_SUDOLESS}"
+)
+
+if [ "$${ARG_ADD_SYS_NICE}" = "true" ]; then
+  docker_args+=(--cap-add SYS_NICE)
+fi
+
+if [ -n "$${ARG_SERVICE_HOSTS_B64}" ]; then
+  SERVICE_HOSTS_JSON="$(printf '%s' "$${ARG_SERVICE_HOSTS_B64}" | base64 -d)"
+  docker_args+=(-e "BBX_SERVICE_HOSTS=$${SERVICE_HOSTS_JSON}")
+else
+  docker_args+=(-e "BBX_HOSTNAME=$${ARG_HOSTNAME}")
+fi
+
+if [ -n "$${LICENSE_KEY_FILE_PATH}" ]; then
+  docker_args+=(
+    -v "$${LICENSE_KEY_FILE_PATH}:/run/browserbox-secrets/license.key:ro"
+    -e "LICENSE_KEY_FILE=/run/browserbox-secrets/license.key"
+  )
+else
+  docker_args+=(-e LICENSE_KEY)
+fi
+
+if [ -n "$${RESOLVED_LOGIN_TOKEN}" ]; then
+  docker_args+=(-e LOGIN_TOKEN)
+fi
+
+echo "Starting BrowserBox container $${ARG_CONTAINER_NAME} on 127.0.0.1:$${ARG_PORT}..."
+docker run "$${docker_args[@]}" "$${ARG_IMAGE}"
+echo "BrowserBox started. Generated login link (when login_token is unset): /home/bbuser/.config/dosaygo/bbpro/login.link inside container $${ARG_CONTAINER_NAME}."
