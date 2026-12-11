@@ -8,7 +8,7 @@ tags: [browser, isolation, chromium, docker]
 
 # BrowserBox
 
-Run [BrowserBox](https://browserbox.io) remote browser isolation inside a Docker-enabled Coder workspace. Real Chromium runs in a dedicated container (`ghcr.io/browserbox/browserbox:21.1.1`) and streams pixels, audio, document previews, and DevTools views to your browser through Coder's `coder_app` proxy.
+Run [BrowserBox](https://browserbox.io) remote browser isolation inside a Docker-enabled Coder workspace. Real Chromium runs in a dedicated container (`ghcr.io/browserbox/browserbox:21.1.2`) and streams pixels, audio, document previews, and DevTools views to your browser through Coder's `coder_app` proxy.
 
 ```tf
 module "browserbox" {
@@ -63,7 +63,7 @@ module "browserbox" {
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
-  image            = "registry.internal.example/browserbox/browserbox:21.1.1"
+  image            = "registry.internal.example/browserbox/browserbox:21.1.2"
   pull_image       = false
 }
 ```
@@ -72,7 +72,7 @@ module "browserbox" {
 
 When running with default settings, this module and container contact only these external endpoints:
 
-- `ghcr.io` (`ghcr.io/browserbox/browserbox:21.1.1@sha256:b587f49e48d33f01d5a97f1a87fd2342eb6dfa4186dd20cb886b6d8bee08677f`): pulled during module install when `pull_image = true`.
+- `ghcr.io` (`ghcr.io/browserbox/browserbox:21.1.2@sha256:b115f1dee7a9b3339f097deddafa562f801c8fc336df0c467aab0db7bab0f337`): pulled during module install when `pull_image = true`.
 - `license.dosaygo.com`: contacted by the BrowserBox container at runtime to validate the commercial BYOL license key.
 
 ## Troubleshooting

@@ -17,7 +17,7 @@ variable "agent_id" {
 variable "image" {
   description = "Pinned BrowserBox OCI container image reference."
   type        = string
-  default     = "ghcr.io/browserbox/browserbox:21.1.1@sha256:b587f49e48d33f01d5a97f1a87fd2342eb6dfa4186dd20cb886b6d8bee08677f"
+  default     = "ghcr.io/browserbox/browserbox:21.1.2@sha256:b115f1dee7a9b3339f097deddafa562f801c8fc336df0c467aab0db7bab0f337"
 
   validation {
     condition     = can(regex("^[^\\s'\"]+$", var.image))
