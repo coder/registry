@@ -11,7 +11,7 @@
  *   GITHUB_DISCUSSIONS_TOKEN  GitHub PAT with Discussions read/write
  *
  * Env (optional):
- *   SCORECARD_MODEL           Model to score with. Default claude-sonnet-5-5.
+ *   SCORECARD_MODEL           Model to score with. Default claude-haiku-5-5.
  *   SCORECARD_PROVIDER        AI Gateway provider name. Default anthropic.
  *   SCORECARD_MAX_TOKENS      Completion budget. Default 16384. A reasoning
  *                             model spends this budget on reasoning first, so
@@ -52,7 +52,7 @@ const REGISTRY_ROOT = path.resolve(import.meta.dir, "..", "..");
 const MODULES_DIR = path.join(REGISTRY_ROOT, "registry", "coder", "modules");
 const SCORECARD_PATH = path.join(import.meta.dir, "SCORECARD.md");
 
-const SCORECARD_MODEL = process.env.SCORECARD_MODEL ?? "claude-sonnet-5-5";
+const SCORECARD_MODEL = process.env.SCORECARD_MODEL ?? "claude-haiku-5-5";
 // AI Gateway provider name. Each provider is reachable at
 // /api/v2/ai-gateway/<name>/v1, and the gateway records the call against the
 // caller's Coder account either way.
