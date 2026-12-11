@@ -124,7 +124,7 @@ resource "docker_volume" "home_volume" {
 
 resource "docker_container" "workspace" {
   count = data.coder_workspace.me.start_count
-  # Selkies' desktop image: LXQt, Firefox, and Chrome, with Selkies and Xvfb installed
+  # Selkies' desktop image: Selkies' own desktop shell, Firefox, and Chrome, with Selkies and Xvfb installed
   image = "ghcr.io/selkies-project/selkies/desktop:latest-ubuntu26.04"
   # Uses lower() to avoid Docker restriction on container names.
   name = "coder-${data.coder_workspace_owner.me.name}-${lower(data.coder_workspace.me.name)}"
