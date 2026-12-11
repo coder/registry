@@ -525,6 +525,30 @@ describe("agent-relay-claude-code", () => {
     );
   });
 
+  it("sends the runner one TERM on stop so it can finish its shutdown", async () => {
+    const { id, scripts } = await setup({ install_cli: "false" });
+    // The real runner drains on the first TERM and exits at once on a second.
+    await stubClaude(
+      id,
+      [
+        "terms=0",
+        `trap 'terms=$((terms + 1)); if [ "$terms" -gt 1 ]; then echo forced >/tmp/claude-exit; exit 1; fi' TERM`,
+        // wait returns as soon as a signal arrives, so two signals a few
+        // milliseconds apart are handled one at a time.
+        'while [ "$terms" -eq 0 ]; do sleep 0.1 & wait $!; done',
+        "for _ in 1 2 3 4 5; do sleep 0.1 & wait $!; done",
+        "echo clean >/tmp/claude-exit",
+      ].join("\n"),
+    );
+    const first = await runDispatched(id, scripts);
+    expect(first.start.exitCode, first.start.stdout).toBe(0);
+    await waitForState(id, /^working \d+$/);
+
+    const stop = await execContainer(id, ["bash", "-c", scripts.stop]);
+    expect(stop.exitCode, stop.stdout).toBe(0);
+    expect((await waitForFile(id, "/tmp/claude-exit")).trim()).toBe("clean");
+  });
+
   it("starts a new generation when cleanup is skipped after a previous start", async () => {
     const { id, scripts } = await setup({ install_cli: "false" });
     await stubClaude(id, "sleep 120");
