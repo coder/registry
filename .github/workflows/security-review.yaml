@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
 
       - name: Run security review
-        uses: anthropics/claude-code-security-review@main # zizmor: ignore[unpinned-uses] Anthropic publishes no tags
+        uses: anthropics/claude-code-security-review@0c6a49f1fa56a1d472575da86a94dbc1edb78eda # main; this repo requires SHA pins
         with:
           comment-pr: true
           run-every-commit: true
