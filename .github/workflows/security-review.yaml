@@ -14,11 +14,9 @@
 # A HIGH finding fails the job. MEDIUM and LOW findings only leave comments.
 #
 # Required repository secrets:
-#   DOGFOOD_GATEWAY_TOKEN  dogfood.cdr.dev token, used as the API key for the
-#                          AI Gateway. It has the narrow scope assign_role:read,
-#                          so it can call the gateway but sees no workspaces or
-#                          templates. It is a personal token for now and moves
-#                          to a machine account later.
+#   DOGFOOD_GATEWAY_TOKEN  dogfood.cdr.dev token for the coder-integrations
+#                          service account, used as the API key for the AI
+#                          Gateway.
 
 name: Security Review
 
