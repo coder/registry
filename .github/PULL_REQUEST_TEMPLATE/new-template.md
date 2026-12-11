@@ -8,7 +8,7 @@
 
 ## Local loop
 
-What I did before asking for review:
+What I or my agent did before asking for review:
 
 - [ ] I pushed the template and tested the create workspace flow end to end
 - [ ] I uploaded a video or screenshots of that test below (required)

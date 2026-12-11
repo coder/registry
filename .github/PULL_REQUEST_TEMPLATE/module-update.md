@@ -12,7 +12,7 @@ Open as a draft. Mark it "Ready for review" when the local loop is done.
 
 ## Local loop
 
-What I did before asking for review:
+What I or my agent did before asking for review:
 
 - [ ] I ran the [module scorecard](https://github.com/coder/registry/blob/main/.github/scorecard/SCORECARD.md) and pasted the results below
 
