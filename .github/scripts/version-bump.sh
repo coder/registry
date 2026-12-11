@@ -75,7 +75,9 @@ update_readme_version() {
   if grep -q "source.*${module_source}" "$readme_path"; then
     echo "Updating version references for $namespace/$module_name in $readme_path"
     awk -v module_source="$module_source" -v new_version="$new_version" '
-        /^[[:space:]]*module[[:space:]]/ {
+        # Match only a Terraform block header, so prose lines that start with
+        # "module " do not open a block.
+        /^[[:space:]]*module[[:space:]]+"[^"]*"[[:space:]]*\{/ {
           in_module_block = 1
           module_content = $0 "\n"
           module_has_target_source = 0
@@ -109,6 +111,8 @@ update_readme_version() {
           next
         }
         { print }
+        # Never drop content if a block is still open at end of file.
+        END { if (in_module_block) printf "%s", module_content }
         ' "$readme_path" > "${readme_path}.tmp" && mv "${readme_path}.tmp" "$readme_path"
     return 0
   elif grep -q '^[[:space:]]*version[[:space:]]*=' "$readme_path"; then
