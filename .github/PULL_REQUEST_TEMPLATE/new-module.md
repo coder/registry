@@ -8,7 +8,7 @@
 
 ## Local loop
 
-- [ ] Ran the [`module-scorecard`](https://github.com/coder/registry/blob/main/.agents/skills/module-scorecard/SKILL.md) skill with an agent and pasted its report below
+- [ ] I or an agent scored the module against the [scorecard](https://github.com/coder/registry/blob/main/.github/scorecard/SCORECARD.md), fixed what I could, and pasted the result below. Agents can use the [`module-scorecard`](https://github.com/coder/registry/blob/main/.agents/skills/module-scorecard/SKILL.md) skill.
 - [ ] Recorded a video of the critical flow and linked it below
 
 **Video:** <!-- Link or upload. -->
@@ -20,4 +20,4 @@ The video shows:
 
 ## Scorecard
 
-<!-- Paste the module-scorecard report. -->
+<!-- The score, what you fixed, and what is left. -->

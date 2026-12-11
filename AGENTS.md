@@ -135,13 +135,13 @@ variable "api_key" {
 
 ## Scorecard
 
-Before a module PR is ready for review, run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill on every module it adds or changes, with a model at least as capable as Claude Haiku 5.5. The skill scores the module against `.github/scorecard/SCORECARD.md`, fixes the gaps in scope, scores it again, and writes a report for the PR's "Scorecard" section. The run and its fixes matter more than the exact score.
+Before a module PR is ready for review, score every module it adds or changes against `.github/scorecard/SCORECARD.md`. The contributor can score it by hand, or an agent can run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps in scope, score it again, and put the result in the PR's "Scorecard" section. The run and its fixes matter more than the exact score.
 
 ## PR Review Checklist
 
 - PR uses the matching template in `.github/PULL_REQUEST_TEMPLATE/` (`new-module.md`, `new-template.md`, `module-change.md` or `module-update.md`), and stays a draft until its local loop is done
 - New modules and templates link a video of the critical flow: creating a workspace, then using the integration end to end
-- Module PRs include the `module-scorecard` report
+- Module PRs include a scorecard result, from a person or the `module-scorecard` skill
 - Version bumped via `.github/scripts/version-bump.sh` if module changed (patch=bugfix, minor=feature, major=breaking)
 - Breaking changes documented: removed inputs, changed defaults, new required variables
 - New variables have sensible defaults to maintain backward compatibility

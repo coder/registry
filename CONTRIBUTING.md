@@ -396,13 +396,13 @@ For anything else, the default template applies.
 
 Example: `https://github.com/coder/registry/compare/main...your-user:your-branch?expand=1&template=new-module.md`
 
-Open every PR as a draft. Each template lists a short local loop: run the scorecard skill, test the change, and for a new module or template, record a video of the critical flow. Mark the PR **Ready for review** when the loop is done. Maintainers review PRs that are ready for review.
+Open every PR as a draft. Each template lists a short local loop: score the module, test the change, and for a new module or template, record a video of the critical flow. Mark the PR **Ready for review** when the loop is done. Maintainers review PRs that are ready for review.
 
 ### Running the Scorecard
 
 Every module PR (new module, module change or module update) needs a [scorecard](.github/scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling, restricted-environment readiness and tests.
 
-Ask your coding agent to run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill on the module. Use a model with at least Claude Haiku 5.5 capabilities. The agent scores the module, fixes the gaps it can, scores it again, and writes a report. Paste the report into the PR's "Scorecard" section.
+Score the module against the rubric yourself, or ask your coding agent to run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill on it with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps you can, score it again, and paste the result into the PR's "Scorecard" section: the score, what you fixed, and what is left.
 
 The exact score matters less than the loop: what the agent found, what you fixed, and what is left. Maintainers may score the module again in CI.
 

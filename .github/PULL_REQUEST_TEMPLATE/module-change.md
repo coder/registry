@@ -12,11 +12,11 @@ Open as a draft. Mark it "Ready for review" when the local loop below is done.
 
 ## Local loop
 
-- [ ] Ran the [`module-scorecard`](https://github.com/coder/registry/blob/main/.agents/skills/module-scorecard/SKILL.md) skill with an agent and pasted its report below
+- [ ] I or an agent scored the module against the [scorecard](https://github.com/coder/registry/blob/main/.github/scorecard/SCORECARD.md), fixed what I could, and pasted the result below. Agents can use the [`module-scorecard`](https://github.com/coder/registry/blob/main/.agents/skills/module-scorecard/SKILL.md) skill.
 - [ ] Tested the change in a Coder workspace
 
 **How I tested it:** <!-- What you ran, and a screenshot, video or log. -->
 
 ## Scorecard
 
-<!-- Paste the module-scorecard report. -->
+<!-- The score, what you fixed, and what is left. -->
