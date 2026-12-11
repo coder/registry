@@ -1,0 +1,17 @@
+[
+  {
+    "name": "coder-0a1b2c3d4e5f",
+    "status": "running",
+    "size": "2x8G",
+    "url": "coder-0a1b2c3d4e5f.nyc.boxd.sh",
+    "source": "standalone",
+    "sharing": "shared",
+    "ttl": "-",
+    "labels": {
+      "coder-workspace-id": "0a1b2c3d-4e5f-4000-8000-000000000001"
+    },
+    "delete_at_ms": 0,
+    "vcpu": 2,
+    "memory_bytes": 8589934592
+  }
+]

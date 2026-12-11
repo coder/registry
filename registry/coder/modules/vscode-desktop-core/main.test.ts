@@ -64,7 +64,7 @@ describe("vscode-desktop-core", async () => {
           defaultVariables,
         );
         expect(state.outputs.ide_uri.value).toBe(
-          `${defaultVariables.protocol}://coder.coder-remote/open?owner=default&workspace=default&url=https://mydeployment.coder.com&token=$SESSION_TOKEN`,
+          `${defaultVariables.protocol}://coder.coder-remote/open?owner=default&workspace=default&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank`,
         );
 
         const coder_app = state.resources.find(
@@ -84,7 +84,7 @@ describe("vscode-desktop-core", async () => {
         });
 
         expect(state.outputs.ide_uri.value).toBe(
-          `${defaultVariables.protocol}://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN`,
+          `${defaultVariables.protocol}://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank`,
         );
       });
 
@@ -96,7 +96,7 @@ describe("vscode-desktop-core", async () => {
           ...defaultVariables,
         });
         expect(state.outputs.ide_uri.value).toBe(
-          `${defaultVariables.protocol}://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN`,
+          `${defaultVariables.protocol}://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank`,
         );
       });
 
@@ -108,7 +108,7 @@ describe("vscode-desktop-core", async () => {
           ...defaultVariables,
         });
         expect(state.outputs.ide_uri.value).toBe(
-          `${defaultVariables.protocol}://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN`,
+          `${defaultVariables.protocol}://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank`,
         );
       });
 
@@ -119,7 +119,7 @@ describe("vscode-desktop-core", async () => {
           ...defaultVariables,
         });
         expect(state.outputs.ide_uri.value).toBe(
-          `${defaultVariables.protocol}://coder.coder-remote/open?owner=default&workspace=default&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN`,
+          `${defaultVariables.protocol}://coder.coder-remote/open?owner=default&workspace=default&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank`,
         );
       });
     });

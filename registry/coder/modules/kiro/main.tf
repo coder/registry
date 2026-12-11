@@ -53,7 +53,7 @@ locals {
 
 module "vscode-desktop-core" {
   source  = "registry.coder.com/coder/vscode-desktop-core/coder"
-  version = "1.0.2"
+  version = "1.2.2"
 
   agent_id = var.agent_id
 
@@ -66,6 +66,7 @@ module "vscode-desktop-core" {
   folder      = var.folder
   open_recent = var.open_recent
   protocol    = "kiro"
+  config_dir  = "$HOME/.kiro/settings"
 }
 
 resource "coder_script" "kiro_mcp" {

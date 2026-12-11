@@ -192,6 +192,7 @@ resource "coder_app" "vscode-desktop" {
     "&url=",
     data.coder_workspace.me.access_url,
     "&token=$SESSION_TOKEN",
+    "&windowId=_blank",
   ])
 }
 
