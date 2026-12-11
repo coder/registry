@@ -5,8 +5,8 @@ run `gh pr create --draft --template <file>`:
 
 - new-module.md
 - new-template.md
-- module-change.md: changes what a module does (main.tf, scripts, inputs)
-- module-update.md: README, docs, icons, examples or tests only
+- module-update.md: any change to an existing module
+- template-update.md: any change to an existing template
 
 Open as a draft. Mark it "Ready for review" when you have tested the change.
 -->

@@ -385,12 +385,12 @@ bun test main.test.ts
 
 Pick the template that matches your change. GitHub does not show a template picker for pull requests, so add `&template=<file>` to the compare page URL, or run `gh pr create --draft --template <file>`.
 
-| Template           | Use it for                                                                         |
-| ------------------ | ---------------------------------------------------------------------------------- |
-| `new-module.md`    | A new module                                                                       |
-| `new-template.md`  | A new template                                                                     |
-| `module-change.md` | A change to what an existing module does: `main.tf`, scripts, inputs or outputs    |
-| `module-update.md` | README, docs, icons, examples or tests of an existing module, with no code changes |
+| Template             | Use it for                         |
+| -------------------- | ---------------------------------- |
+| `new-module.md`      | A new module                       |
+| `new-template.md`    | A new template                     |
+| `module-update.md`   | Any change to an existing module   |
+| `template-update.md` | Any change to an existing template |
 
 For anything else, the default template applies.
 
@@ -400,9 +400,9 @@ Open every PR as a draft. Each template lists a short local loop: score the modu
 
 ### Running the Scorecard
 
-Every module PR (new module, module change or module update) needs a [scorecard](.github/scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling, restricted-environment readiness and tests.
+Every module PR (new module or module update) needs a [scorecard](.github/scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling, restricted-environment readiness and tests.
 
-Score the module against the rubric yourself, or ask your coding agent to run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill on it with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps you can, score it again, and paste the result into the PR's "Scorecard" section: the score, what you fixed, and what is left.
+Score the module against the rubric yourself, or ask your coding agent to run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill on it with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps you can, score it again, and paste the result into the PR's "Scorecard results" section: the score, what you fixed, and what is left.
 
 The exact score matters less than the loop: what you found, what you fixed, and what is left. Maintainers may score the module again in CI.
 

@@ -1,6 +1,6 @@
 ---
 name: module-scorecard
-description: Scores a Coder Registry module against .github/scorecard/SCORECARD.md, fixes the gaps it can, scores again, and writes a report for the PR. Use before marking any module PR (new module, module change or module update) ready for review.
+description: Scores a Coder Registry module against .github/scorecard/SCORECARD.md, fixes the gaps it can, scores again, and writes a report for the PR. Use before marking any module PR (new module or module update) ready for review.
 ---
 
 # Module Scorecard
@@ -19,7 +19,7 @@ Use a model with at least Claude Haiku 5.5 capabilities.
 4. **Score it.** Give each criterion 0, half or full points, with one line of evidence (a file and what it shows). Leave out criteria marked _if applicable_ when they do not apply, and normalize as the rubric says. Use the rubric's output format: the summary table, then the per-criterion tables.
 5. **Fix the gaps.** Fix every gap that fits the scope of the PR. Most gaps are docs: an example for each configuration mode, a section that lists the endpoints the module contacts, `sensitive = true` on secret inputs, a way to skip the download when the tool is already in the image. Do not add features the PR is not about only to raise the score. Run the module's tests again after any change to `main.tf` or a script.
 6. **Score it again.** Repeat steps 4 and 5 until the gaps that are left are out of scope or cannot be fixed.
-7. **Write the report.** Put it in the PR's "Scorecard" section:
+7. **Write the report.** Put it in the PR's "Scorecard results" section:
 
 ```md
 **Model:** <model name>
