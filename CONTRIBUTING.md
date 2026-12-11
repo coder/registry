@@ -404,7 +404,7 @@ Every module PR (new module, module change or module update) needs a [scorecard]
 
 Score the module against the rubric yourself, or ask your coding agent to run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill on it with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps you can, score it again, and paste the result into the PR's "Scorecard" section: the score, what you fixed, and what is left.
 
-The exact score matters less than the loop: what the agent found, what you fixed, and what is left. Maintainers may score the module again in CI.
+The exact score matters less than the loop: what you found, what you fixed, and what is left. Maintainers may score the module again in CI.
 
 ---
 
