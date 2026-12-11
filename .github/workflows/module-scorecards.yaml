@@ -9,11 +9,8 @@
 # index is rebuilt either way.
 #
 # Required repository secrets:
-#   SCORECARD_CDRSTABLE_TOKEN  cdrstable.dev token for the dedicated
-#                              "registry-scorecard" service account. The AI
-#                              Gateway routes the call to the `solstice`
-#                              provider, which serves a local GPU first and
-#                              falls back to Claude Sonnet under load.
+#   DOGFOOD_GATEWAY_TOKEN  dogfood.cdr.dev token, used as the API key for the
+#                          AI Gateway's `anthropic` provider.
 #
 # Discussions are written with the built-in GITHUB_TOKEN (discussions: write
 # below), so no PAT is needed and there is nothing to expire or rotate.
@@ -92,7 +89,7 @@ jobs:
 
       - name: Score modules and update module discussions
         env:
-          SCORECARD_CODER_TOKEN: ${{ secrets.SCORECARD_CDRSTABLE_TOKEN }}
+          SCORECARD_CODER_TOKEN: ${{ secrets.DOGFOOD_GATEWAY_TOKEN }}
           GITHUB_DISCUSSIONS_TOKEN: ${{ github.token }}
         run: bun run .github/scorecard/score-modules.ts ${{ steps.scope.outputs.args }}
 

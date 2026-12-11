@@ -4,20 +4,20 @@
  * then posts (or updates) one GitHub Discussion per module in coder/registry.
  *
  * Env (required):
- *   SCORECARD_CODER_TOKEN     Coder token for the dedicated "registry-scorecard"
- *                             service account on cdrstable.dev. The AI Gateway
+ *   SCORECARD_CODER_TOKEN     Coder token on dogfood.cdr.dev. The AI Gateway
  *                             routes the call to the provider named in
  *                             SCORECARD_PROVIDER. Reads ANTHROPIC_API_KEY as a
  *                             fallback, so an older workflow still works.
  *   GITHUB_DISCUSSIONS_TOKEN  GitHub PAT with Discussions read/write
  *
  * Env (optional):
- *   SCORECARD_MODEL           Model to score with. Default solstice-1, which
- *                             Solstice serves on a local GPU at no cost.
- *   SCORECARD_PROVIDER        AI Gateway provider name. Default solstice.
- *   SCORECARD_MAX_TOKENS      Completion budget. Default 16384. A reasoning
- *                             model spends this budget on reasoning first, so
- *                             a small budget returns an empty scorecard.
+ *   SCORECARD_MODEL           Model to score with. Default claude-haiku-5-5.
+ *   SCORECARD_PROVIDER        AI Gateway provider name. Default anthropic.
+ *   SCORECARD_EFFORT          Thinking effort: low, medium, or high. Default
+ *                             high.
+ *   SCORECARD_MAX_TOKENS      Completion budget. Default 16384. Thinking
+ *                             spends this budget before the answer, so a
+ *                             small budget returns an empty scorecard.
  *   SCORECARD_CONCURRENCY     Modules scored at the same time. Default 1.
  *                             Three large prompts at once come back as
  *                             "AI Gateway error 500: context canceled" after
@@ -54,31 +54,28 @@ const REGISTRY_ROOT = path.resolve(import.meta.dir, "..", "..");
 const MODULES_DIR = path.join(REGISTRY_ROOT, "registry", "coder", "modules");
 const SCORECARD_PATH = path.join(import.meta.dir, "SCORECARD.md");
 
-const SCORECARD_MODEL = process.env.SCORECARD_MODEL ?? "solstice-1";
+const SCORECARD_MODEL = process.env.SCORECARD_MODEL ?? "claude-haiku-5-5";
 // AI Gateway provider name. Each provider is reachable at
 // /api/v2/ai-gateway/<name>/v1, and the gateway records the call against the
-// caller's Coder account either way. `solstice` points at Solstice, which
-// serves a local GPU first and falls back to Claude Sonnet on load.
-const SCORECARD_PROVIDER = process.env.SCORECARD_PROVIDER ?? "solstice";
+// caller's Coder account either way.
+const SCORECARD_PROVIDER = process.env.SCORECARD_PROVIDER ?? "anthropic";
 const SCORECARD_TOKEN =
   process.env.SCORECARD_CODER_TOKEN ?? process.env.ANTHROPIC_API_KEY;
-const SCORECARD_BASE_URL = `https://cdrstable.dev/api/v2/ai-gateway/${SCORECARD_PROVIDER}/v1`;
-// solstice-1 reasons before it answers, and the reasoning counts against this
-// budget. One real module at 4096 spent the whole budget on reasoning and
-// returned an empty scorecard.
+const SCORECARD_BASE_URL = `https://dogfood.cdr.dev/api/v2/ai-gateway/${SCORECARD_PROVIDER}/v1`;
+// Adaptive thinking decides how much to think, and effort sets how deep.
+const SCORECARD_EFFORT = process.env.SCORECARD_EFFORT ?? "high";
+// Thinking counts against this budget, so a small budget can be spent before
+// the scorecard is written.
 const SCORECARD_MAX_TOKENS = Number(process.env.SCORECARD_MAX_TOKENS ?? 16384);
-// A local model answers slower than a hosted one: one module took 255 s on
-// solstice-1 against 27 s on claude-sonnet-4-5. Scoring several at once would
-// fix that, and the code below can, but three large prompts at once are
-// cancelled upstream after about 190 s while three small ones succeed. Until
-// that is understood, score one at a time. Only the model calls run in
-// parallel when this is raised; the discussion writes stay in order.
+// Three large prompts at once were cancelled upstream after about 190 s while
+// three small ones succeeded, so score one module at a time by default. Only
+// the model calls run in parallel when this is raised; the discussion writes
+// stay in order.
 const SCORECARD_CONCURRENCY = Number(process.env.SCORECARD_CONCURRENCY ?? 1);
-// A single model call can be cut off by something outside Solstice (a Coder
-// AI Gateway connection reset, or this script's own HTTP client giving up on
-// a very long wait) even though Bifrost and the model finish the request
-// correctly seconds later. A short retry recovers those without masking a
-// real, repeated failure. Default 3 attempts total (1 try + 2 retries).
+// A single model call can be cut off by something outside the model (an AI
+// Gateway connection reset, or this script's HTTP client giving up on a long
+// wait). A short retry recovers those without masking a real, repeated
+// failure. Default 3 attempts total (1 try + 2 retries).
 const SCORECARD_RETRY_ATTEMPTS = Number(
   process.env.SCORECARD_RETRY_ATTEMPTS ?? 3,
 );
@@ -405,19 +402,19 @@ Do not add any prose before or after the scorecard.`;
   let lastErr: unknown;
   for (let attempt = 1; attempt <= SCORECARD_RETRY_ATTEMPTS; attempt++) {
     try {
-      const res = await fetch(`${SCORECARD_BASE_URL}/chat/completions`, {
+      const res = await fetch(`${SCORECARD_BASE_URL}/messages`, {
         method: "POST",
         headers: {
-          // The gateway checks the Coder token. Bearer carries it in the shape
-          // the OpenAI-style route expects.
-          authorization: `Bearer ${SCORECARD_TOKEN}`,
-          "Coder-Session-Token": SCORECARD_TOKEN!,
+          // The gateway checks the Coder token, sent as the Anthropic API key.
+          "x-api-key": SCORECARD_TOKEN!,
+          "anthropic-version": "2023-06-01",
           "content-type": "application/json",
         },
         body: JSON.stringify({
           model: SCORECARD_MODEL,
           max_tokens: SCORECARD_MAX_TOKENS,
-          temperature: 0,
+          thinking: { type: "adaptive" },
+          output_config: { effort: SCORECARD_EFFORT },
           messages: [{ role: "user", content: prompt }],
         }),
       });
@@ -425,27 +422,22 @@ Do not add any prose before or after the scorecard.`;
         throw new Error(`AI Gateway error ${res.status}: ${await res.text()}`);
       }
       const data = (await res.json()) as {
-        choices: { finish_reason?: string; message?: { content?: string } }[];
-        usage?: {
-          completion_tokens?: number;
-          completion_tokens_details?: { reasoning_tokens?: number };
-        };
+        content?: { type: string; text?: string }[];
+        stop_reason?: string;
+        usage?: { output_tokens?: number };
       };
-      const choice = (data.choices ?? [])[0];
-      const text = (data.choices ?? [])
-        .map((c) => c.message?.content ?? "")
+      const text = (data.content ?? [])
+        .filter((c) => c.type === "text")
+        .map((c) => c.text ?? "")
         .join("\n")
         .trim();
       if (!text) {
         // Fail here rather than post an empty scorecard. The usual cause is a
-        // reasoning model that spent the whole budget before it answered.
-        const reasoning =
-          data.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
+        // model that spent the whole budget on thinking before it answered.
         throw new Error(
           `${SCORECARD_MODEL} returned no scorecard text ` +
-            `(finish_reason ${choice?.finish_reason ?? "unknown"}, ` +
-            `${data.usage?.completion_tokens ?? 0} completion tokens, ` +
-            `${reasoning} of them reasoning). ` +
+            `(stop_reason ${data.stop_reason ?? "unknown"}, ` +
+            `${data.usage?.output_tokens ?? 0} output tokens). ` +
             `Raise SCORECARD_MAX_TOKENS above ${SCORECARD_MAX_TOKENS}.`,
         );
       }
