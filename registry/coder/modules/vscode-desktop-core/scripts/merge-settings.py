@@ -1,4 +1,6 @@
 import json
+import os
+import stat
 import sys
 
 
@@ -120,5 +122,6 @@ if not isinstance(existing, dict):
     raise SystemExit(1)
 
 with open(sys.argv[3], "w", encoding="utf-8") as merged_file:
-    json.dump(merge(existing, configured), merged_file, indent=2)
+    json.dump(merge(existing, configured), merged_file, indent=2, ensure_ascii=False)
     merged_file.write("\n")
+os.chmod(sys.argv[3], stat.S_IMODE(os.stat(sys.argv[1]).st_mode))

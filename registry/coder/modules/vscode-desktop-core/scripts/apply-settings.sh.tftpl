@@ -10,6 +10,12 @@ expand_home() {
     '$HOME/'*)
       printf '%s/%s\n' "$HOME" "$${1#\$HOME/}"
       ;;
+    '~')
+      printf '%s\n' "$HOME"
+      ;;
+    '~/'*)
+      printf '%s/%s\n' "$HOME" "$${1#\~/}"
+      ;;
     *)
       printf '%s\n' "$1"
       ;;
@@ -74,6 +80,5 @@ python3 - "$SETTINGS_FILE" "$desired_settings" "$merged_settings" << 'PY'
 ${file("${SCRIPTS_DIR}/merge-settings.py")}
 PY
 
-chmod --reference="$SETTINGS_FILE" "$merged_settings"
 mv "$merged_settings" "$SETTINGS_FILE"
 printf 'Merged IDE settings: %s\n' "$SETTINGS_FILE"

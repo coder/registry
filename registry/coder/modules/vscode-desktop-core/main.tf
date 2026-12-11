@@ -38,7 +38,7 @@ variable "settings" {
   default     = {}
 
   validation {
-    condition     = can(keys(var.settings))
+    condition     = var.settings == null || can(keys(var.settings))
     error_message = "settings must be an object."
   }
 }

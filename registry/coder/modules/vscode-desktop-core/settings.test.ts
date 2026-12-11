@@ -129,6 +129,32 @@ describe("settings file updates", () => {
     }
   });
 
+  it("merges an existing file on a BusyBox userland", async () => {
+    const id = await runContainer("alpine");
+    try {
+      const install = await execContainer(id, [
+        "apk",
+        "add",
+        "--no-cache",
+        "bash",
+        "python3",
+      ]);
+      expect(install.exitCode).toBe(0);
+      await writeFileContainer(id, settingsPath, '{"keep": "café"}');
+      const result = await execContainer(id, ["bash", "-c", settingsScript]);
+      expect(result.stderr).toBe("");
+      expect(result.exitCode).toBe(0);
+      const merged = await readFileContainer(id, settingsPath);
+      expect(merged).toContain("café");
+      expect(JSON.parse(merged)).toEqual({
+        keep: "café",
+        "editor.fontSize": 14,
+      });
+    } finally {
+      await removeContainer(id);
+    }
+  });
+
   it.each([
     [
       "invalid JSON",
