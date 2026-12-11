@@ -50,8 +50,60 @@ kubectl create namespace coder-ws
 
 - A mount target in each Availability Zone used by the Fargate profile's subnets.
 - A mount target security group that allows inbound NFS (TCP 2049) from workspace Pods, either from the EKS [cluster security group](https://docs.aws.amazon.com/eks/latest/userguide/sec-group-reqs.html) or from the CIDR ranges of the Fargate subnets. Fargate Pods use the cluster security group unless you assign security groups for Pods.
+- A [file system policy](https://docs.aws.amazon.com/efs/latest/ug/iam-access-control-nfs-efs.html) that allows mounts only through an access point. See [Isolate workspaces on EFS](#isolate-workspaces-on-efs).
 
 You don't need to install the EFS CSI driver for Fargate. Fargate Pods mount EFS automatically, but only with static provisioning, which is why the template creates each PersistentVolume itself instead of using dynamic provisioning.
+
+#### Isolate workspaces on EFS
+
+All workspaces share one file system. Each workspace mounts it through its own access point, but the access point alone does not keep workspaces apart. Every workspace Pod can reach the mount targets over NFS. Without a file system policy, EFS lets any client that reaches a mount target mount the file system root. A workspace user can do that with a userspace NFS client, with no root and no privileged container, and then read or change the home directory of every other workspace.
+
+Attach a file system policy that denies any mount that does not go through an access point:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowMountsThroughMountTargets",
+      "Effect": "Allow",
+      "Principal": { "AWS": "*" },
+      "Action": [
+        "elasticfilesystem:ClientMount",
+        "elasticfilesystem:ClientWrite"
+      ],
+      "Resource": "arn:aws:elasticfilesystem:<region>:<account-id>:file-system/<file-system-id>",
+      "Condition": {
+        "Bool": { "elasticfilesystem:AccessedViaMountTarget": "true" }
+      }
+    },
+    {
+      "Sid": "DenyMountsWithoutAccessPoint",
+      "Effect": "Deny",
+      "Principal": { "AWS": "*" },
+      "Action": [
+        "elasticfilesystem:ClientMount",
+        "elasticfilesystem:ClientWrite",
+        "elasticfilesystem:ClientRootAccess"
+      ],
+      "Resource": "arn:aws:elasticfilesystem:<region>:<account-id>:file-system/<file-system-id>",
+      "Condition": {
+        "Null": { "elasticfilesystem:AccessPointArn": "true" }
+      }
+    }
+  ]
+}
+```
+
+```bash
+aws efs put-file-system-policy \
+  --file-system-id \
+  file://efs-policy.json < file-system-id > --policy
+```
+
+With this policy, a mount of the file system root fails, and each workspace sees only its own directory as UID and GID `1000`. No statement grants `ClientRootAccess`, so no client gets root on the file system.
+
+The policy does not tie an access point to one workspace. A user who learns the ID of another workspace's access point can still mount it. Workspace users can't list access points unless you give their workspaces AWS credentials with `elasticfilesystem:DescribeAccessPoints`, so don't. For stronger isolation, give each team its own file system, or use [security groups for Pods](https://docs.aws.amazon.com/eks/latest/userguide/security-groups-for-pods.html) to limit which Pods can reach the mount targets.
 
 **StorageClass**: A StorageClass named `efs-static` (or set `efs_storage_class_name`). The template uses it only to match each workspace's PersistentVolume to its claim.
 
@@ -158,7 +210,7 @@ This template provisions the following resources:
 
 When the workspace stops, Coder deletes the Deployment and Fargate releases the Pod's compute. The access point, PersistentVolume, and claim remain, so the home directory is there on the next start. Any tools or files outside the home directory are not persisted. To pre-bake tools into the workspace (e.g. `python3`), modify the container image. Alternatively, individual developers can [personalize](https://coder.com/docs/dotfiles) their workspaces with dotfiles.
 
-When the workspace is deleted, Coder deletes the access point, PersistentVolume, and claim, but not the files. The data stays on the file system under `/workspaces/<workspace ID>` until you remove it, for example from a Pod or instance that mounts the file system root.
+When the workspace is deleted, Coder deletes the access point, PersistentVolume, and claim, but not the files. The data stays on the file system under `/workspaces/<workspace ID>` until you remove it. The file system policy blocks mounts of the file system root, so to clean up, create a temporary access point rooted at `/workspaces` with `posix_user` UID and GID `1000`, mount it from a Pod or instance, and delete the directory.
 
 ## Fargate considerations
 
