@@ -400,9 +400,9 @@ A bot labels every open, ready PR with whose turn it is:
 - `waiting-for-maintainer`: the PR is new, the author replied or pushed, or it is approved and not merged.
 - `waiting-for-author`: a maintainer left feedback and is waiting on the author.
 
-If a PR waits on its author for 7 days, it gets the `stale` label. PRs from maintainers also get `stale` after 7 days without activity from the author. A stale PR closes 3 days later. Push or reply to remove `stale`, or reopen a closed PR.
+If a PR waits on its author for 7 days, it gets the `stale` label. PRs from maintainers, including drafts, also get `stale` after 7 days without activity from the author. A stale PR closes 3 days later. Push or reply to remove `stale`, or reopen a closed PR.
 
-Draft PRs get no label and never close. Maintainers can add `on-hold` to pause a PR.
+Draft PRs get no turn label, and drafts from contributors never close. Maintainers can add `on-hold` to pause a PR.
 
 ---
 
