@@ -13,7 +13,7 @@ Installs the [PADE](https://github.com/After-Certainty/pade) CLI in a Coder work
 ```tf
 module "pade" {
   source              = "registry.coder.com/after-certainty/pade/coder"
-  version             = "1.0.0"
+  version             = "1.1.0"
   agent_id            = coder_agent.main.id
   broker_endpoint     = "https://pade-broker.example.com"
   broker_capabilities = ["github.repo.read"]
@@ -22,7 +22,7 @@ module "pade" {
 
 ## Direct Git installation
 
-Before publication to the Registry, the module can be consumed directly from Git:
+For local module development, the maintained source remains available from Git:
 
 ```tf
 module "pade" {
@@ -70,7 +70,8 @@ A Coder template may omit the static capabilities:
 
 ```tf
 module "pade" {
-  source          = "git::https://github.com/After-Certainty/pade-coder.git//modules/pade"
+  source          = "registry.coder.com/after-certainty/pade/coder"
+  version         = "1.1.0"
   agent_id        = coder_agent.main.id
   broker_endpoint = var.pade_broker_endpoint
 }
@@ -90,39 +91,33 @@ Existing static templates remain compatible. This change does not alter PADE's p
 
 ## Proven vs. accepted
 
-The module accepts every value the current PADE Consumer supports, but only one path has been validated end to end through this module:
+The original Experiment 001 module dogfood proved one static path. Later `rc-pade` Experiments 013–014 reused this module's dynamic outputs and module-managed bindings in the same GCE-backed Coder environment.
 
-| Dimension           | Proven through this module               | Accepted, not yet validated here |
-| ------------------- | ---------------------------------------- | -------------------------------- |
-| Workload identity   | `gce` (GCE metadata)                     | `cursor`                         |
-| Workspace OS / arch | Linux `amd64`                            | Linux `arm64`                    |
-| PADE version        | `v0.3.0` (live); `v0.4.1` (installer CI) | v0.4.1 live broker validation    |
-| Capability          | `github.repo.read`                       | other broker-authorized names    |
+| Dimension           | Proven evidence                                                                                                        | Accepted, not yet validated here |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| Workload identity   | `gce` (GCE metadata)                                                                                                   | `cursor`                         |
+| Workspace OS / arch | Linux `amd64`                                                                                                          | Linux `arm64`                    |
+| PADE version        | `v0.3.0` static Experiment 001; `v0.4.1` later dynamic module-managed path; `v0.4.2` GCE/broker authorize/deny dogfood | other PADE releases              |
+| Capability          | `github.repo.read` authorized; `github.repo.write` locally bound and broker-denied in later dynamic evidence           | other broker-authorized names    |
 
 Accepting `broker_identity = "cursor"` reflects what PADE supports; it does not mean a Cursor-on-Coder path has been validated.
 
-## PADE v0.4.1 upgrade validation
+Live GCE/broker authorize/deny for **v0.4.2** was observed in Consumer-side Experiment 003 dogfood. Installer behavior, version handling, bindings, failure boundaries, and checksums have automated coverage in this module's Terraform and Bun tests. GitHub Actions has no authenticated GCE workload identity, so CI results are not live broker evidence.
 
-See [the GCE v0.4.1 follow-up runbook](https://github.com/After-Certainty/pade-coder/blob/main/experiments/001-gce-broker/v041-followup.md) for Coder template update steps, a version-gated authenticated smoke, and evidence hygiene.
+## PADE v0.4.2 default
 
-The module's **default** PADE release is v0.4.1. Existing templates that explicitly
-set `pade_version = "v0.3.0"` or `"v0.4.0"` remain pinned until the template
-owner changes that input. This module does not automatically update running
-workspaces or reconfigure Cloud Run.
+The module's **default** PADE Consumer release is **`v0.4.2`** (security-only Go / `net/http` MaxBytesReader bump). Existing templates that explicitly set `pade_version = "v0.3.0"`, `"v0.4.0"`, or `"v0.4.1"` remain pinned until the template owner changes that input. This module does not automatically update running workspaces or reconfigure Cloud Run.
 
-After updating the Coder template and the GCE-backed workspace, run the
-existing manual smoke test from a fresh Coder workspace shell:
+See [the GCE v0.4.1 follow-up runbook](https://github.com/After-Certainty/pade-coder/blob/main/experiments/001-gce-broker/v041-followup.md) for the still-unrepeated **Experiment 001-specific static smoke**. Separately, [`rc-pade` Experiment 014](https://github.com/After-Certainty/rc-pade/tree/main/experiments/014-signed-validation-handoff) recorded a live PADE v0.4.1 GCE/Coder path using this module's dynamic, module-managed bindings.
+
+After updating the Coder template and the GCE-backed workspace, run the existing manual smoke test from a fresh Coder workspace shell (paths relative to [pade-coder](https://github.com/After-Certainty/pade-coder)):
 
 ```bash
 pade --version
-PADE_CODER_EXPECTED_VERSION=v0.4.1 bash experiments/001-gce-broker/run.sh
+PADE_CODER_EXPECTED_VERSION=v0.4.2 bash experiments/001-gce-broker/run.sh
 ```
 
-The script checks GCE metadata workload identity and broker-mediated
-`github.repo.read` against the configured endpoint. Do not log ID tokens
-or provider credentials. Record any new v0.4.1 result separately from the
-original 2026-10-06 Experiment 001 evidence. GitHub Actions tests installation
-and Terraform bindings only; it has no authenticated GCE workload identity.
+The script checks GCE metadata workload identity and broker-mediated `github.repo.read` against the configured endpoint. Do not log ID tokens or provider credentials. Record any new result separately from the original 2026-10-06 Experiment 001 evidence.
 
 ## Identity boundary
 
@@ -143,9 +138,9 @@ Coder owns the workspace lifecycle. The underlying runtime supplies workload ide
 ```tf
 module "pade" {
   source              = "registry.coder.com/after-certainty/pade/coder"
-  version             = "1.0.0"
+  version             = "1.1.0"
   agent_id            = coder_agent.main.id
-  pade_version        = "v0.4.1"
+  pade_version        = "v0.4.2"
   broker_endpoint     = "https://pade-broker.example.com"
   broker_audience     = "pade-broker"
   broker_identity     = "gce"
@@ -179,7 +174,7 @@ issued authority in downstream IAM.
 
 These boundaries were reviewed at pade-coder
 `3805842e6d8b65a9c8993def2ec45349fe8a0639` (2026-10-09), alongside the PADE
-`docs/security/2026-10-boundary-investigation.md` report. This documentation change
-adds no new identity adapter, grant semantics, or runtime behavior. Existing
-module tests cover supported/unsupported identity selection and broker-only
-bindings; live Coder/GCE validation was not repeated for this review.
+`docs/security/2026-10-boundary-investigation.md` report. Existing module tests
+cover supported/unsupported identity selection and broker-only bindings. Later
+cross-repository experiments added live dynamic-bindings evidence without
+changing the identity or authorization boundary described here.
