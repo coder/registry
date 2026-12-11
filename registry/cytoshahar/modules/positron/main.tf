@@ -68,6 +68,7 @@ module "vscode-desktop-core" {
   folder      = var.folder
   open_recent = var.open_recent
   protocol    = "positron"
+  config_dir  = "$HOME/.positron"
 }
 
 output "positron_url" {

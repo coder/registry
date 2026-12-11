@@ -14,7 +14,7 @@ Stream the workspace's desktop to the browser with [Selkies](https://github.com/
 module "selkies" {
   count               = data.coder_workspace.me.start_count
   source              = "registry.coder.com/selkies-project/selkies/coder"
-  version             = "1.0.0"
+  version             = "1.0.1"
   agent_id            = coder_agent.main.id
   desktop_environment = "xfce"
 }
@@ -35,7 +35,7 @@ Where the image carries Selkies 2.1.0 or later and Xvfb, the module installs not
 module "selkies" {
   count               = data.coder_workspace.me.start_count
   source              = "registry.coder.com/selkies-project/selkies/coder"
-  version             = "1.0.0"
+  version             = "1.0.1"
   agent_id            = coder_agent.main.id
   desktop_environment = "xfce"
   install_selkies     = false
@@ -50,7 +50,7 @@ Otherwise, the module installs the release's native package, the distribution's 
 module "selkies" {
   count               = data.coder_workspace.me.start_count
   source              = "registry.coder.com/selkies-project/selkies/coder"
-  version             = "1.0.0"
+  version             = "1.0.1"
   agent_id            = coder_agent.main.id
   desktop_environment = "xfce"
   selkies_version     = "2.1.0"
@@ -66,7 +66,7 @@ module "selkies" {
 module "selkies" {
   count               = data.coder_workspace.me.start_count
   source              = "registry.coder.com/selkies-project/selkies/coder"
-  version             = "1.0.0"
+  version             = "1.0.1"
   agent_id            = coder_agent.main.id
   desktop_environment = "labwc"
   wayland             = true

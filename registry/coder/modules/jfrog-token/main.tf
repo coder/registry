@@ -8,7 +8,7 @@ terraform {
     }
     artifactory = {
       source  = "registry.terraform.io/jfrog/artifactory"
-      version = "~> 12.11.0"
+      version = "~> 12.11"
     }
   }
 }
@@ -42,7 +42,7 @@ variable "token_description" {
 
 variable "check_license" {
   type        = bool
-  description = "Toggle for pre-flight checking of Artifactory license. Default to `true`."
+  description = "Deprecated and ignored. The Artifactory provider removed license checking in version 11."
   default     = true
 }
 
@@ -187,9 +187,8 @@ locals {
 
 # Configure the Artifactory provider
 provider "artifactory" {
-  url           = join("/", [var.jfrog_url, "artifactory"])
-  access_token  = var.artifactory_access_token
-  check_license = var.check_license
+  url          = join("/", [var.jfrog_url, "artifactory"])
+  access_token = var.artifactory_access_token
 }
 
 resource "artifactory_scoped_token" "me" {

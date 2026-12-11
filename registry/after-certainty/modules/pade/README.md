@@ -13,7 +13,7 @@ Installs the [PADE](https://github.com/After-Certainty/pade) CLI in a Coder work
 ```tf
 module "pade" {
   source              = "registry.coder.com/after-certainty/pade/coder"
-  version             = "1.0.0"
+  version             = "1.0.1"
   agent_id            = coder_agent.main.id
   broker_endpoint     = "https://pade-broker.example.com"
   broker_capabilities = ["github.repo.read"]
@@ -143,7 +143,7 @@ Coder owns the workspace lifecycle. The underlying runtime supplies workload ide
 ```tf
 module "pade" {
   source              = "registry.coder.com/after-certainty/pade/coder"
-  version             = "1.0.0"
+  version             = "1.0.1"
   agent_id            = coder_agent.main.id
   pade_version        = "v0.4.1"
   broker_endpoint     = "https://pade-broker.example.com"
