@@ -133,8 +133,15 @@ variable "api_key" {
 - Use `command = plan` only for assertions on **input-derived values** (variables, locals computed from inputs).
 - Use `command = apply` for **computed attributes** (resource IDs, anything the provider generates), and for nested blocks of set type (they cannot be indexed with `[0]` under `plan`).
 
+## Scorecard
+
+Before a module PR is ready for review, score every module it adds or changes against `.github/scorecard/SCORECARD.md`. The contributor can score it by hand, or an agent can run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps in scope, score it again, and put the result in the PR's "Scorecard results" section. The run and its fixes matter more than the exact score.
+
 ## PR Review Checklist
 
+- PR uses the matching template in `.github/PULL_REQUEST_TEMPLATE/` (`new-module.md`, `new-template.md`, `module-update.md` or `template-update.md`), and stays a draft until its local loop is done
+- New modules and templates must include a video or a set of screenshots of the critical flow: creating a workspace, then using the integration end to end. Do not review them without it
+- Module PRs include a scorecard result, from a person or the `module-scorecard` skill
 - Version bumped via `.github/scripts/version-bump.sh` if module changed (patch=bugfix, minor=feature, major=breaking)
 - Breaking changes documented: removed inputs, changed defaults, new required variables
 - New variables have sensible defaults to maintain backward compatibility

@@ -359,6 +359,7 @@ Before considering the work complete, verify:
 - Shell scripts handle errors gracefully (`|| echo "Warning..."` for non-fatal failures)
 - No hardcoded values that should be configurable via variables
 - Asset and icon paths in frontmatter and Terraform must be relative (e.g. `../../../../.icons/`), not absolute. External hyperlinks to docs or other websites are fine.
+- The [`module-scorecard`](../module-scorecard/SKILL.md) skill has run on the module, its in-scope gaps are fixed, and its report is ready for the PR
 
 ## Response to the User
 
@@ -366,4 +367,4 @@ In your response, include:
 
 - If a new namespace was created, remind the user to fill out the namespace README (`display_name`, `bio`, `status`, `github`, etc.) and replace the placeholder avatar. Note that this is only needed if they plan to contribute to the registry.
 - If any icons were referenced but not found, list them and note they need to be sourced and added to both this repo's `.icons/` directory and the `coder/coder` repo at `site/static/icon/`.
-- A note that to contribute the module to the public registry, they can open a pull request to <https://github.com/coder/registry>.
+- A note that to contribute the module to the public registry, they can open a draft pull request to <https://github.com/coder/registry> with the matching template from `.github/PULL_REQUEST_TEMPLATE/`, and include the scorecard report.

@@ -1,36 +1,20 @@
+<!--
+For module and template PRs, use the matching template instead. GitHub has no
+template picker for PRs, so add `&template=<file>` to the compare page URL, or
+run `gh pr create --draft --template <file>`:
+
+- new-module.md
+- new-template.md
+- module-update.md: any change to an existing module
+- template-update.md: any change to an existing template
+
+Open as a draft. Mark it "Ready for review" when you have tested the change.
+-->
+
 ## Description
 
-<!-- Briefly describe what this PR does and why -->
+<!-- What this PR does and why. -->
 
-## Type of Change
+## How I tested it
 
-- [ ] New module
-- [ ] New template
-- [ ] Bug fix
-- [ ] Feature/enhancement
-- [ ] Documentation
-- [ ] Other
-
-## Module Information
-
-<!-- Delete this section if not applicable -->
-
-**Path:** `registry/[namespace]/modules/[module-name]`  
-**New version:** `v1.0.0`  
-**Breaking change:** [ ] Yes [ ] No
-
-## Template Information
-
-<!-- Delete this section if not applicable -->
-
-**Path:** `registry/[namespace]/templates/[template-name]`
-
-## Testing & Validation
-
-- [ ] Tests pass (`bun test`)
-- [ ] Code formatted (`bun fmt`)
-- [ ] Changes tested locally
-
-## Related Issues
-
-<!-- Link related issues or write "None" if not applicable -->
+<!-- What you ran, and the result. -->
