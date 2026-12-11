@@ -13,9 +13,11 @@
  * Env (optional):
  *   SCORECARD_MODEL           Model to score with. Default claude-haiku-5-5.
  *   SCORECARD_PROVIDER        AI Gateway provider name. Default anthropic.
- *   SCORECARD_MAX_TOKENS      Completion budget. Default 16384. A reasoning
- *                             model spends this budget on reasoning first, so
- *                             a small budget returns an empty scorecard.
+ *   SCORECARD_EFFORT          Thinking effort: low, medium, or high. Default
+ *                             high.
+ *   SCORECARD_MAX_TOKENS      Completion budget. Default 16384. Thinking
+ *                             spends this budget before the answer, so a
+ *                             small budget returns an empty scorecard.
  *   SCORECARD_CONCURRENCY     Modules scored at the same time. Default 1.
  *                             Three large prompts at once come back as
  *                             "AI Gateway error 500: context canceled" after
@@ -60,22 +62,20 @@ const SCORECARD_PROVIDER = process.env.SCORECARD_PROVIDER ?? "anthropic";
 const SCORECARD_TOKEN =
   process.env.SCORECARD_CODER_TOKEN ?? process.env.ANTHROPIC_API_KEY;
 const SCORECARD_BASE_URL = `https://dogfood.cdr.dev/api/v2/ai-gateway/${SCORECARD_PROVIDER}/v1`;
-// solstice-1 reasons before it answers, and the reasoning counts against this
-// budget. One real module at 4096 spent the whole budget on reasoning and
-// returned an empty scorecard.
+// Adaptive thinking decides how much to think, and effort sets how deep.
+const SCORECARD_EFFORT = process.env.SCORECARD_EFFORT ?? "high";
+// Thinking counts against this budget, so a small budget can be spent before
+// the scorecard is written.
 const SCORECARD_MAX_TOKENS = Number(process.env.SCORECARD_MAX_TOKENS ?? 16384);
-// A local model answers slower than a hosted one: one module took 255 s on
-// solstice-1 against 27 s on claude-sonnet-4-5. Scoring several at once would
-// fix that, and the code below can, but three large prompts at once are
-// cancelled upstream after about 190 s while three small ones succeed. Until
-// that is understood, score one at a time. Only the model calls run in
-// parallel when this is raised; the discussion writes stay in order.
+// Three large prompts at once were cancelled upstream after about 190 s while
+// three small ones succeeded, so score one module at a time by default. Only
+// the model calls run in parallel when this is raised; the discussion writes
+// stay in order.
 const SCORECARD_CONCURRENCY = Number(process.env.SCORECARD_CONCURRENCY ?? 1);
-// A single model call can be cut off by something outside Solstice (a Coder
-// AI Gateway connection reset, or this script's own HTTP client giving up on
-// a very long wait) even though Bifrost and the model finish the request
-// correctly seconds later. A short retry recovers those without masking a
-// real, repeated failure. Default 3 attempts total (1 try + 2 retries).
+// A single model call can be cut off by something outside the model (an AI
+// Gateway connection reset, or this script's HTTP client giving up on a long
+// wait). A short retry recovers those without masking a real, repeated
+// failure. Default 3 attempts total (1 try + 2 retries).
 const SCORECARD_RETRY_ATTEMPTS = Number(
   process.env.SCORECARD_RETRY_ATTEMPTS ?? 3,
 );
@@ -413,6 +413,8 @@ Do not add any prose before or after the scorecard.`;
         body: JSON.stringify({
           model: SCORECARD_MODEL,
           max_tokens: SCORECARD_MAX_TOKENS,
+          thinking: { type: "adaptive" },
+          output_config: { effort: SCORECARD_EFFORT },
           messages: [{ role: "user", content: prompt }],
         }),
       });
