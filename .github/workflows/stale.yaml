@@ -1,9 +1,26 @@
-name: Stale PRs
+name: PR turn labels
 
 on:
+  # pull_request_target runs the workflow from the base branch with a write
+  # token, so fork PRs can be labeled. It is safe here because the job only
+  # checks out the base branch and never runs code from the PR.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types:
+      [
+        opened,
+        reopened,
+        synchronize,
+        ready_for_review,
+        converted_to_draft,
+        labeled,
+        unlabeled,
+      ]
+  issue_comment:
+    types: [created]
   schedule:
-    # Every day at midnight UTC.
-    - cron: "0 0 * * *"
+    # Every hour, to catch reviews, which do not trigger this workflow for
+    # fork PRs, and to move stale and close clocks forward.
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -14,37 +31,52 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}
+  # One run per PR for events, and one for full sweeps.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number || 'all' }}
   cancel-in-progress: false
 
 jobs:
-  stale-prs:
+  turn-labels:
+    # Skip comments on issues, and label changes other than on-hold.
+    if: >-
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
+      (github.event_name != 'pull_request_target' ||
+        !contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
+        github.event.label.name == 'on-hold')
     runs-on: ubuntu-latest
     permissions:
       contents: read
       # Needed to read check suites, which show when a commit was pushed.
       checks: read
-      # Needed to create the stale label and add or remove it on PRs.
+      # Needed to create labels, add or remove them on PRs, and comment.
       issues: write
       # Needed to close PRs.
       pull-requests: write
     steps:
-      - name: Checkout repository
+      - name: Checkout base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Never check out PR code, since this job has a write token.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      - name: Mark and close PRs waiting on their author
+      - name: Label PRs with whose turn it is
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           STALE_LABEL: "stale"
+          WAITING_FOR_AUTHOR_LABEL: "waiting-for-author"
+          WAITING_FOR_MAINTAINER_LABEL: "waiting-for-maintainer"
+          ON_HOLD_LABEL: "on-hold"
           # PRs become stale quickly due to merge conflicts, and we want to
-          # minimize WIP. The clock only starts once a reviewer is waiting on
-          # the author, so PRs waiting on a maintainer are never staled.
+          # minimize WIP. The clock starts once a reviewer is waiting on the
+          # author, or at the last author activity for maintainer PRs.
           DAYS_BEFORE_STALE: "7"
           DAYS_BEFORE_CLOSE: "3"
-          # Cap label and close actions per run to stay within the API limit.
+          # Cap label, comment, and close actions per run to stay within the
+          # API limit.
           OPERATIONS_PER_RUN: "60"
+          # Empty for scheduled and manual runs, which check every open PR.
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || '' }}
           DRY_RUN: ${{ inputs.dry_run || false }}
         with:
           script: |

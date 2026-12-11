@@ -393,6 +393,17 @@ We have different PR templates for different types of contributions. GitHub will
 
 Example: `https://github.com/coder/registry/compare/main...your-branch?template=new_module.md`
 
+### Whose Turn Is It?
+
+A bot labels every open, ready PR with whose turn it is:
+
+- `waiting-for-maintainer`: the PR is new, the author replied or pushed, or it is approved and not merged.
+- `waiting-for-author`: a maintainer left feedback and is waiting on the author.
+
+If a PR waits on its author for 7 days, it gets the `stale` label. PRs from maintainers also get `stale` after 7 days without activity from the author. A stale PR closes 3 days later. Push or reply to remove `stale`, or reopen a closed PR.
+
+Draft PRs get no label and never close. Maintainers can add `on-hold` to pause a PR.
+
 ---
 
 ## Requirements
