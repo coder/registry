@@ -140,7 +140,7 @@ Before a module PR is ready for review, score every module it adds or changes ag
 ## PR Review Checklist
 
 - PR uses the matching template in `.github/PULL_REQUEST_TEMPLATE/` (`new-module.md`, `new-template.md`, `module-change.md` or `module-update.md`), and stays a draft until its local loop is done
-- New modules and templates link a video of the critical flow: creating a workspace, then using the integration end to end
+- New modules and templates must include a video or a set of screenshots of the critical flow: creating a workspace, then using the integration end to end. Do not review them without it
 - Module PRs include a scorecard result, from a person or the `module-scorecard` skill
 - Version bumped via `.github/scripts/version-bump.sh` if module changed (patch=bugfix, minor=feature, major=breaking)
 - Breaking changes documented: removed inputs, changed defaults, new required variables

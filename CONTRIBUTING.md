@@ -396,7 +396,7 @@ For anything else, the default template applies.
 
 Example: `https://github.com/coder/registry/compare/main...your-user:your-branch?expand=1&template=new-module.md`
 
-Open every PR as a draft. Each template lists a short local loop: score the module, test the change, and for a new module or template, record a video of the critical flow. Mark the PR **Ready for review** when the loop is done. Maintainers review PRs that are ready for review.
+Open every PR as a draft. Each template lists a short local loop: score the module, test the change, and for a new module or template, add a video or a set of screenshots of the critical flow. New modules and templates are not reviewed without one. Mark the PR **Ready for review** when the loop is done. Maintainers review PRs that are ready for review.
 
 ### Running the Scorecard
 
