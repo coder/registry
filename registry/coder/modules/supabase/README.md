@@ -17,9 +17,15 @@ It integrates with Coder's external auth for OAuth-based login, or accepts a per
 ```tf
 module "supabase" {
   source   = "registry.coder.com/coder/supabase/coder"
-  version  = "1.0.2"
+  version  = "1.0.3"
   agent_id = coder_agent.example.id
 }
+```
+
+After workspace start, you can use the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started):
+
+```bash
+supabase --version
 ```
 
 ## Authentication
@@ -62,7 +68,7 @@ variable "supabase_token" {
 
 module "supabase" {
   source            = "registry.coder.com/coder/supabase/coder"
-  version           = "1.0.2"
+  version           = "1.0.3"
   agent_id          = coder_agent.example.id
   use_external_auth = false
   access_token      = var.supabase_token
@@ -77,7 +83,7 @@ module "supabase" {
 ```tf
 module "supabase" {
   source            = "registry.coder.com/coder/supabase/coder"
-  version           = "1.0.2"
+  version           = "1.0.3"
   agent_id          = coder_agent.example.id
   use_external_auth = true
   # external_auth_id = "supabase"  # Default; change if your provider has a different ID
@@ -89,7 +95,7 @@ module "supabase" {
 ```tf
 module "supabase" {
   source            = "registry.coder.com/coder/supabase/coder"
-  version           = "1.0.2"
+  version           = "1.0.3"
   agent_id          = coder_agent.example.id
   use_external_auth = false
   access_token      = var.supabase_token
@@ -102,7 +108,7 @@ module "supabase" {
 ```tf
 module "supabase" {
   source         = "registry.coder.com/coder/supabase/coder"
-  version        = "1.0.2"
+  version        = "1.0.3"
   agent_id       = coder_agent.example.id
   install_method = "binary" # Force binary install instead of detect
 }
@@ -113,7 +119,7 @@ module "supabase" {
 ```tf
 module "supabase" {
   source       = "registry.coder.com/coder/supabase/coder"
-  version      = "1.0.2"
+  version      = "1.0.3"
   agent_id     = coder_agent.example.id
   skip_install = true # CLI is already in the image
   access_token = var.supabase_token
@@ -125,9 +131,23 @@ module "supabase" {
 ```tf
 module "supabase" {
   source            = "registry.coder.com/coder/supabase/coder"
-  version           = "1.0.2"
+  version           = "1.0.3"
   agent_id          = coder_agent.example.id
   download_base_url = "https://artifacts.internal.corp/supabase-cli/releases/download"
+}
+```
+
+### Pin the CLI Version
+
+By default the module installs the latest Supabase CLI release, which is v3. To stay on v2 while you migrate, pin a version and use the binary install method (Homebrew and Scoop always install the current release):
+
+```tf
+module "supabase" {
+  source           = "registry.coder.com/coder/supabase/coder"
+  version          = "1.0.3"
+  agent_id         = coder_agent.example.id
+  install_method   = "binary"
+  supabase_version = "2.122.1"
 }
 ```
 
@@ -152,30 +172,6 @@ The module adds a **Supabase** button to your workspace that links to the Supaba
 - **With `project_ref`**: Links directly to your project's dashboard
 
 Find your project reference in the Supabase dashboard URL: `https://supabase.com/dashboard/project/<project_ref>`
-
-## Common CLI Commands
-
-After workspace start, you can use the Supabase CLI:
-
-```bash
-# List your projects
-supabase projects list
-
-# Link to a project
-supabase link --project-ref <project-id>
-
-# Database operations
-supabase db pull          # Pull remote schema
-supabase db push          # Push migrations
-supabase migration new    # Create migration
-
-# Local development (requires Docker)
-supabase start            # Start local stack
-supabase stop             # Stop local stack
-
-# Generate TypeScript types
-supabase gen types typescript --project-id <id> > types.ts
-```
 
 ## Network Egress
 
