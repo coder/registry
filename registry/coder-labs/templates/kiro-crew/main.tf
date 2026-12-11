@@ -191,14 +191,14 @@ module "code-server" {
 
 module "kiro" {
   source   = "registry.coder.com/coder/kiro/coder"
-  version  = "1.2.2"
+  version  = "1.2.3"
   agent_id = coder_agent.main.id
   order    = 1
 }
 
 module "kiro-crew" {
   source   = "registry.coder.com/coder-labs/kiro-crew/coder"
-  version  = "0.0.1"
+  version  = "0.0.2"
   agent_id = coder_agent.main.id
   order    = 3
 

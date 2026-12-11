@@ -106,7 +106,7 @@ data "coder_workspace_owner" "me" {}
 module "vscode-web" {
   count          = data.coder_workspace.me.start_count
   source         = "registry.coder.com/coder/vscode-web/coder"
-  version        = "1.3.1"
+  version        = "2.0.0"
   agent_id       = coder_agent.main.id
   accept_license = true
 }

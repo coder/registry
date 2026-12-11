@@ -17,7 +17,7 @@ describe("positron-desktop", async () => {
       agent_id: "foo",
     });
     expect(state.outputs.positron_url.value).toBe(
-      "positron://coder.coder-remote/open?owner=default&workspace=default&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "positron://coder.coder-remote/open?owner=default&workspace=default&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
 
     const coder_app = state.resources.find(
@@ -38,7 +38,7 @@ describe("positron-desktop", async () => {
       folder: "/foo/bar",
     });
     expect(state.outputs.positron_url.value).toBe(
-      "positron://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "positron://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
   });
 
@@ -49,7 +49,7 @@ describe("positron-desktop", async () => {
       open_recent: "true",
     });
     expect(state.outputs.positron_url.value).toBe(
-      "positron://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "positron://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
   });
 
@@ -60,7 +60,7 @@ describe("positron-desktop", async () => {
       openRecent: "false",
     });
     expect(state.outputs.positron_url.value).toBe(
-      "positron://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "positron://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
   });
 
@@ -70,7 +70,7 @@ describe("positron-desktop", async () => {
       open_recent: "true",
     });
     expect(state.outputs.positron_url.value).toBe(
-      "positron://coder.coder-remote/open?owner=default&workspace=default&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN",
+      "positron://coder.coder-remote/open?owner=default&workspace=default&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank",
     );
   });
 });

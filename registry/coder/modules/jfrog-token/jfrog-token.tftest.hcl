@@ -1,3 +1,6 @@
+# Plan-only tests: mock Artifactory so the provider does not contact a server.
+mock_provider "artifactory" {}
+
 run "test_defaults_preserve_workspace_configuration" {
   command = plan
 
@@ -5,7 +8,6 @@ run "test_defaults_preserve_workspace_configuration" {
     agent_id                 = "test-agent-id"
     jfrog_url                = "http://127.0.0.1:1"
     artifactory_access_token = "admin-token"
-    check_license            = false
   }
 
   override_data {
@@ -29,7 +31,6 @@ run "test_access_token_only" {
     agent_id                 = "test-agent-id"
     jfrog_url                = "http://127.0.0.1:1"
     artifactory_access_token = "admin-token"
-    check_license            = false
     install_jfrog_cli        = false
     configure_jfrog_cli      = false
   }
@@ -60,7 +61,6 @@ run "test_package_manager_only" {
     agent_id                 = "test-agent-id"
     jfrog_url                = "http://127.0.0.1:1"
     artifactory_access_token = "admin-token"
-    check_license            = false
     install_jfrog_cli        = false
     configure_jfrog_cli      = false
     package_managers = {

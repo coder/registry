@@ -13,7 +13,7 @@ Install the JF CLI and authenticate package managers with Artifactory using Arti
 ```tf
 module "jfrog" {
   source                   = "registry.coder.com/coder/jfrog-token/coder"
-  version                  = "1.4.0"
+  version                  = "2.0.0"
   agent_id                 = coder_agent.main.id
   jfrog_url                = "https://XXXX.jfrog.io"
   artifactory_access_token = var.artifactory_access_token
@@ -39,6 +39,10 @@ For detailed instructions, please see this [guide](https://coder.com/docs/v2/lat
 
 ![JFrog](../../.images/jfrog.png)
 
+## Upgrading to 2.x
+
+Version 2.x requires the Artifactory provider 12.11 or later. If your template pins the `jfrog/artifactory` provider, update that constraint before you upgrade. The `check_license` input is deprecated and has no effect, because the provider no longer supports it.
+
 ## Token-only mode
 
 If another Terraform resource only needs the scoped `access_token` output, disable JFrog CLI installation and configuration, and omit `package_managers`. In this mode, the module does not create a workspace configuration script, install or configure `jf`, or configure package managers.
@@ -46,7 +50,7 @@ If another Terraform resource only needs the scoped `access_token` output, disab
 ```tf
 module "jfrog" {
   source                   = "registry.coder.com/coder/jfrog-token/coder"
-  version                  = "1.4.0"
+  version                  = "2.0.0"
   agent_id                 = coder_agent.main.id
   jfrog_url                = "https://XXXX.jfrog.io"
   artifactory_access_token = var.artifactory_access_token
@@ -64,7 +68,7 @@ To configure a pre-installed `jf` binary, set only `install_jfrog_cli = false` a
 ```tf
 module "jfrog" {
   source                   = "registry.coder.com/coder/jfrog-token/coder"
-  version                  = "1.4.0"
+  version                  = "2.0.0"
   agent_id                 = coder_agent.main.id
   jfrog_url                = "https://YYYY.jfrog.io"
   artifactory_access_token = var.artifactory_access_token # An admin access token
@@ -107,7 +111,7 @@ The [JFrog extension](https://open-vsx.org/extension/JFrog/jfrog-vscode-extensio
 ```tf
 module "jfrog" {
   source                   = "registry.coder.com/coder/jfrog-token/coder"
-  version                  = "1.4.0"
+  version                  = "2.0.0"
   agent_id                 = coder_agent.main.id
   jfrog_url                = "https://XXXX.jfrog.io"
   artifactory_access_token = var.artifactory_access_token
@@ -128,7 +132,7 @@ data "coder_workspace" "me" {}
 
 module "jfrog" {
   source                   = "registry.coder.com/coder/jfrog-token/coder"
-  version                  = "1.3.0"
+  version                  = "2.0.0"
   agent_id                 = coder_agent.main.id
   jfrog_url                = "https://XXXX.jfrog.io"
   artifactory_access_token = var.artifactory_access_token
