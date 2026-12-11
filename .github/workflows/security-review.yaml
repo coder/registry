@@ -1,6 +1,6 @@
 # Runs Anthropic's Claude Code security review on pull requests and comments
 # on the lines it flags. It calls Claude through the Coder AI Gateway on
-# cdrstable.dev, so no Anthropic key is stored here.
+# dogfood.cdr.dev, so no Anthropic key is stored here.
 #
 # Only same-repo PRs are reviewed. Fork PRs get no secrets, so the action
 # cannot reach the gateway for them. The action is not hardened against
@@ -14,9 +14,11 @@
 # A HIGH finding fails the job. MEDIUM and LOW findings only leave comments.
 #
 # Required repository secrets:
-#   SCORECARD_CDRSTABLE_TOKEN  cdrstable.dev token for the "registry-scorecard"
-#                              service account, used as the API key for the
-#                              AI Gateway.
+#   DOGFOOD_GATEWAY_TOKEN  dogfood.cdr.dev token, used as the API key for the
+#                          AI Gateway. It has the narrow scope assign_role:read,
+#                          so it can call the gateway but sees no workspaces or
+#                          templates. It is a personal token for now and moves
+#                          to a machine account later.
 
 name: Security Review
 
@@ -41,7 +43,7 @@ jobs:
       contents: read
       pull-requests: write
     env:
-      ANTHROPIC_BASE_URL: https://cdrstable.dev/api/v2/ai-gateway/anthropic
+      ANTHROPIC_BASE_URL: https://dogfood.cdr.dev/api/v2/ai-gateway/anthropic
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,7 +57,7 @@ jobs:
         with:
           comment-pr: true
           run-every-commit: true
-          claude-api-key: ${{ secrets.SCORECARD_CDRSTABLE_TOKEN }}
+          claude-api-key: ${{ secrets.DOGFOOD_GATEWAY_TOKEN }}
           claude-model: claude-opus-5-5
           # The action runs from its own directory, so the path must be absolute.
           custom-security-scan-instructions: ${{ github.workspace }}/.github/security-review/scan-instructions.md
