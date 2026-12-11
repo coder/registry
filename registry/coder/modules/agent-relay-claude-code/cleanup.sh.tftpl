@@ -59,6 +59,40 @@ signal_records() {
 	done
 }
 
+# /proc stat field 4 is the parent pid, the second field after pid and (comm).
+process_parent() {
+	local stat
+	IFS= read -r stat <"/proc/$1/stat" 2>/dev/null || return 1
+	stat=$${stat##*) }
+	# shellcheck disable=SC2086 # Split /proc fields.
+	set -- $stat
+	printf '%s' "$${2:-}"
+}
+
+# A supervisor passes TERM on to its runner, and the runner treats a second
+# TERM as a forced shutdown: it exits at once, without releasing its session
+# or deregistering. So a runner gets TERM from here only when no live
+# supervisor will send it one.
+signal_term() {
+	local signalled=" "
+	for record in "$supervisors"/*; do
+		[ -f "$record" ] || continue
+		if record_alive "$record"; then
+			kill -TERM "$record_pid" 2>/dev/null || true
+			signalled+="$record_pid "
+		fi
+	done
+	for record in "$workers"/*; do
+		[ -f "$record" ] || continue
+		if record_alive "$record"; then
+			case "$signalled" in
+			*" $(process_parent "$record_pid" || true) "*) ;;
+			*) kill -TERM "$record_pid" 2>/dev/null || true ;;
+			esac
+		fi
+	done
+}
+
 prune_records() {
 	remaining=false
 	unverifiable=false
@@ -76,7 +110,7 @@ prune_records() {
 }
 
 if [ -n "$boot_id" ]; then
-	signal_records TERM
+	signal_term
 	# Let supervisors stop their children gracefully, then force-stop only
 	# the processes whose identities still match. A survivor never blocks start.
 	for ((i = 0; i < 100; i++)); do
