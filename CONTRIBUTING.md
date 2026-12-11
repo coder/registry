@@ -400,22 +400,11 @@ Open every PR as a draft. Mark it **Ready for review** only when every box in th
 
 ### Running the Scorecard
 
-Module PRs ask for a [scorecard](.github/scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling and offline readiness with a language model:
+Every module PR (new module, module change or module update) needs a [scorecard](.github/scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling, restricted-environment readiness and tests.
 
-```bash
-bun run scorecard [namespace]/[module-name]
-```
+Ask your coding agent to run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill on the module. Use a model with at least Claude Haiku 5.5 capabilities. The agent scores the module, fixes the gaps it can, scores it again, and writes a report. Paste the report into the PR's "Scorecard" section.
 
-It prints the scorecard and changes nothing. Coder staff can use a Coder token in `SCORECARD_CODER_TOKEN`. Contributors outside Coder can use any OpenAI-compatible endpoint and their own key:
-
-```bash
-SCORECARD_BASE_URL=https://api.anthropic.com/v1 \
-  SCORECARD_MODEL=[model-name] \
-  ANTHROPIC_API_KEY=[your-key] \
-  bun run scorecard [namespace]/[module-name]
-```
-
-Paste the summary table and the overall score into the PR.
+The exact score matters less than the loop: what the agent found, what you fixed, and what is left. Maintainers may score the module again in CI.
 
 ---
 

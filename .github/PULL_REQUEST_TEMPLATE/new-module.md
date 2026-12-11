@@ -25,16 +25,12 @@ below is checked. Maintainers review PRs that are ready for review.
 - [ ] The README icon exists, and a new namespace has an avatar in `.images/`
 - [ ] `terraform test` passes in the module directory
 - [ ] `bun run fmt` and `bun run check` pass
-- [ ] I ran the scorecard (`bun run scorecard [namespace]/[module-name]`) and pasted the summary below
+- [ ] An agent ran the [`module-scorecard`](https://github.com/coder/registry/blob/main/.agents/skills/module-scorecard/SKILL.md) skill on this module, and its report is below
 - [ ] I used the module in a real Coder workspace and attached a screenshot or video below
 
 ### Scorecard
 
-<details><summary>Scorecard summary</summary>
-
-<!-- Paste the summary table and the overall score. -->
-
-</details>
+<!-- Paste the report from the module-scorecard skill. The exact score matters less than the loop: what it found, what you fixed, and what is left. -->
 
 ### Proof it works
 

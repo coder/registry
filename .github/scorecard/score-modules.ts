@@ -15,12 +15,6 @@
  *   SCORECARD_MODEL           Model to score with. Default solstice-1, which
  *                             Solstice serves on a local GPU at no cost.
  *   SCORECARD_PROVIDER        AI Gateway provider name. Default solstice.
- *   SCORECARD_BASE_URL        Any OpenAI-compatible endpoint that serves
- *                             /chat/completions, such as
- *                             https://api.anthropic.com/v1. Overrides the
- *                             AI Gateway, so contributors outside Coder can
- *                             score with their own key in
- *                             SCORECARD_CODER_TOKEN or ANTHROPIC_API_KEY.
  *   SCORECARD_MAX_TOKENS      Completion budget. Default 16384. A reasoning
  *                             model spends this budget on reasoning first, so
  *                             a small budget returns an empty scorecard.
@@ -68,9 +62,7 @@ const SCORECARD_MODEL = process.env.SCORECARD_MODEL ?? "solstice-1";
 const SCORECARD_PROVIDER = process.env.SCORECARD_PROVIDER ?? "solstice";
 const SCORECARD_TOKEN =
   process.env.SCORECARD_CODER_TOKEN ?? process.env.ANTHROPIC_API_KEY;
-const SCORECARD_BASE_URL =
-  process.env.SCORECARD_BASE_URL ??
-  `https://cdrstable.dev/api/v2/ai-gateway/${SCORECARD_PROVIDER}/v1`;
+const SCORECARD_BASE_URL = `https://cdrstable.dev/api/v2/ai-gateway/${SCORECARD_PROVIDER}/v1`;
 // solstice-1 reasons before it answers, and the reasoning counts against this
 // budget. One real module at 4096 spent the whole budget on reasoning and
 // returned an empty scorecard.

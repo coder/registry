@@ -26,12 +26,8 @@ below is checked. Maintainers review PRs that are ready for review.
 - [ ] I bumped the patch version with `.github/scripts/version-bump.sh patch`
 - [ ] README examples match the module's current inputs
 - [ ] `bun run fmt` passes
-- [ ] I ran the scorecard (`bun run scorecard [namespace]/[module-name]`) and pasted the summary below
+- [ ] An agent ran the [`module-scorecard`](https://github.com/coder/registry/blob/main/.agents/skills/module-scorecard/SKILL.md) skill on this module, and its report is below
 
 ### Scorecard
 
-<details><summary>Scorecard summary</summary>
-
-<!-- Paste the summary table and the overall score. -->
-
-</details>
+<!-- Paste the report from the module-scorecard skill. The exact score matters less than the loop: what it found, what you fixed, and what is left. -->
