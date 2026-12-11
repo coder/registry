@@ -1,14 +1,32 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "group:all", "schedule:weekly"],
+  "extends": ["config:recommended", "schedule:weekly"],
   "enabledManagers": ["terraform"],
   "timezone": "UTC",
-  "prConcurrentLimit": 1,
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 5,
   "packageRules": [
     {
-      "matchManagers": ["terraform"],
-      "groupName": "terraform dependencies",
-      "groupSlug": "terraform"
+      "description": "Group minor and patch updates into one weekly PR. Major updates get their own PRs so a breaking change does not hold back routine updates.",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "terraform non-major dependencies",
+      "groupSlug": "terraform-non-major"
+    },
+    {
+      "description": "Remind reviewers that module changes need a module version bump to be released.",
+      "matchFileNames": ["registry/*/modules/**"],
+      "prBodyNotes": [
+        "This PR changes one or more modules. Run `./.github/scripts/version-bump.sh patch` and commit the README updates, or the changes are not released."
+      ]
+    },
+    {
+      "description": "A provider major in a module breaks templates that pin the previous major. Renovate cannot widen Terraform ranges, so ask the reviewer to do it.",
+      "matchFileNames": ["registry/*/modules/**"],
+      "matchDepTypes": ["required_provider"],
+      "matchUpdateTypes": ["major"],
+      "prBodyNotes": [
+        "This replaces a provider range in a module, which breaks templates that pin the previous major. Prefer widening the range (for example `>= 5.0, < 7.0`) so the module bump stays a patch. If the module needs the new major, use `version-bump.sh major` and add an upgrade note to the README."
+      ]
     }
   ]
 }
