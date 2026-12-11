@@ -1,2 +1,9 @@
+# Core maintainers
+* @coder/registry-maintainers
+
+# Agent Relay
+/registry/coder/modules/agent-relay-claude-code/ @bobbyho
+/registry/coder/modules/agent-relay-cursor/ @bobbyho
+
 # GitHub Actions Workflow Owners
 .github/ @jdomeracki-coder
