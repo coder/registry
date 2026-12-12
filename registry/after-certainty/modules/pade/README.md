@@ -93,20 +93,20 @@ Existing static templates remain compatible. This change does not alter PADE's p
 
 The original Experiment 001 module dogfood proved one static path. Later `rc-pade` Experiments 013–014 reused this module's dynamic outputs and module-managed bindings in the same GCE-backed Coder environment.
 
-| Dimension           | Proven evidence                                                                                                        | Accepted, not yet validated here |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| Workload identity   | `gce` (GCE metadata)                                                                                                   | `cursor`                         |
-| Workspace OS / arch | Linux `amd64`                                                                                                          | Linux `arm64`                    |
-| PADE version        | `v0.3.0` static Experiment 001; `v0.4.1` later dynamic module-managed path; `v0.4.2` GCE/broker authorize/deny dogfood | other PADE releases              |
-| Capability          | `github.repo.read` authorized; `github.repo.write` locally bound and broker-denied in later dynamic evidence           | other broker-authorized names    |
+| Dimension           | Proven evidence                                                                                                                                                            | Accepted, not yet validated here |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| Workload identity   | `gce` (GCE metadata)                                                                                                                                                       | `cursor`                         |
+| Workspace OS / arch | Linux `amd64`                                                                                                                                                              | Linux `arm64`                    |
+| PADE version        | `v0.3.0` static Experiment 001; `v0.4.1` later dynamic module-managed path; `v0.4.2` Experiment 003 live acceptance; `v0.4.3` 2026-12-12 GCE/broker authorize/deny dogfood | other PADE releases              |
+| Capability          | `github.repo.read` authorized; `github.repo.write` locally bound and broker-denied in later dynamic evidence                                                               | other broker-authorized names    |
 
 Accepting `broker_identity = "cursor"` reflects what PADE supports; it does not mean a Cursor-on-Coder path has been validated.
 
-Live GCE/broker authorize/deny for **v0.4.2** was observed in Consumer-side Experiment 003 dogfood. Installer behavior, version handling, bindings, failure boundaries, and checksums have automated coverage in this module's Terraform and Bun tests. GitHub Actions has no authenticated GCE workload identity, so CI results are not live broker evidence.
+Live GCE/broker authorize/deny for **v0.4.2** remains the Experiment 003 dogfood record. A separate 2026-12-12 `gcp-dev` dogfood proved GCE identity detection and authorize/deny with **v0.4.3** against the currently deployed broker. Installer behavior, version handling, bindings, failure boundaries, and checksums have automated coverage in this module's Terraform and Bun tests. GitHub Actions has no authenticated GCE workload identity, so CI results are not live broker evidence.
 
-## PADE v0.4.2 default
+## PADE v0.4.3 default
 
-The module's **default** PADE Consumer release is **`v0.4.2`** (security-only Go / `net/http` MaxBytesReader bump). Existing templates that explicitly set `pade_version = "v0.3.0"`, `"v0.4.0"`, or `"v0.4.1"` remain pinned until the template owner changes that input. This module does not automatically update running workspaces or reconfigure Cloud Run.
+The module's **default** PADE Consumer release is **`v0.4.3`** (workload identity discovery plus the Go 1.26.12 toolchain). Existing templates that explicitly set `pade_version = "v0.3.0"`, `"v0.4.0"`, `"v0.4.1"`, or `"v0.4.2"` remain pinned until the template owner changes that input. This module does not automatically update running workspaces or reconfigure Cloud Run.
 
 See [the GCE v0.4.1 follow-up runbook](https://github.com/After-Certainty/pade-coder/blob/main/experiments/001-gce-broker/v041-followup.md) for the still-unrepeated **Experiment 001-specific static smoke**. Separately, [`rc-pade` Experiment 014](https://github.com/After-Certainty/rc-pade/tree/main/experiments/014-signed-validation-handoff) recorded a live PADE v0.4.1 GCE/Coder path using this module's dynamic, module-managed bindings.
 
@@ -114,7 +114,7 @@ After updating the Coder template and the GCE-backed workspace, run the existing
 
 ```bash
 pade --version
-PADE_CODER_EXPECTED_VERSION=v0.4.2 bash experiments/001-gce-broker/run.sh
+PADE_CODER_EXPECTED_VERSION=v0.4.3 bash experiments/001-gce-broker/run.sh
 ```
 
 The script checks GCE metadata workload identity and broker-mediated `github.repo.read` against the configured endpoint. Do not log ID tokens or provider credentials. Record any new result separately from the original 2026-10-06 Experiment 001 evidence.
@@ -140,7 +140,7 @@ module "pade" {
   source              = "registry.coder.com/after-certainty/pade/coder"
   version             = "1.1.0"
   agent_id            = coder_agent.main.id
-  pade_version        = "v0.4.2"
+  pade_version        = "v0.4.3"
   broker_endpoint     = "https://pade-broker.example.com"
   broker_audience     = "pade-broker"
   broker_identity     = "gce"
