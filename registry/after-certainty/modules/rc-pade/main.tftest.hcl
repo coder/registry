@@ -33,6 +33,11 @@ run "defaults" {
   }
 
   assert {
+    condition     = strcontains(local.install_body, "RC_PADE_ARCHIVE_SHA256=''")
+    error_message = "archive checksum pin should default to empty"
+  }
+
+  assert {
     condition     = strcontains(local.install_script, "after-certainty-rc-pade-install")
     error_message = "wrapper should use the fail-closed install sync name"
   }
@@ -77,6 +82,29 @@ run "invalid_version" {
   }
 
   expect_failures = [var.rc_pade_version]
+}
+
+run "archive_checksum_pin" {
+  command = plan
+
+  variables {
+    rc_pade_archive_sha256 = "FFE7D8AB8A7725855B13BE656DEF5F013FF6C8ED93CC739ECE98CFDE9185598B"
+  }
+
+  assert {
+    condition     = strcontains(local.install_body, "RC_PADE_ARCHIVE_SHA256='ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b'")
+    error_message = "archive pin should be normalized and passed to the installer"
+  }
+}
+
+run "invalid_archive_checksum_pin" {
+  command = plan
+
+  variables {
+    rc_pade_archive_sha256 = "not-a-sha256"
+  }
+
+  expect_failures = [var.rc_pade_archive_sha256]
 }
 
 run "no_credential_material" {

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 RC_PADE_VERSION='${RC_PADE_VERSION}'
+RC_PADE_ARCHIVE_SHA256='${RC_PADE_ARCHIVE_SHA256}'
 INSTALL_DIR="$HOME/.local/bin"
 RELEASES_DIR="$HOME/.local/share/coder-modules/after-certainty/rc-pade/releases"
 RELEASE_DIR="$RELEASES_DIR/rc-pade-$RC_PADE_VERSION"
@@ -80,14 +81,20 @@ mkdir -p "$INSTALL_DIR" "$RELEASES_DIR"
 
 say "resolving rc-pade $RC_PADE_VERSION ($os/$arch)"
 
-curl --fail --silent --show-error --location --retry 2 \
-  --connect-timeout 10 --max-time 60 \
-  -o "$tmp/SHA256SUMS" "$base_url/SHA256SUMS"
+if [[ -n "$RC_PADE_ARCHIVE_SHA256" ]]; then
+  [[ "$RC_PADE_ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ ]] || die "invalid pinned archive checksum"
+  expected_sha="$RC_PADE_ARCHIVE_SHA256"
+  say "using independently pinned checksum for $asset"
+else
+  curl --fail --silent --show-error --location --retry 2 \
+    --connect-timeout 10 --max-time 60 \
+    -o "$tmp/SHA256SUMS" "$base_url/SHA256SUMS"
 
-awk -v asset="$asset" '$2 == asset { print }' "$tmp/SHA256SUMS" > "$tmp/SHA256SUMS.asset"
-test -s "$tmp/SHA256SUMS.asset" || die "release checksum does not contain $asset"
-expected_sha="$(awk '{ print $1 }' "$tmp/SHA256SUMS.asset")"
-[[ "$expected_sha" =~ ^[a-f0-9]{64}$ ]] || die "invalid checksum for $asset"
+  expected_sha="$(awk -v asset="$asset" '$2 == asset { print $1 }' "$tmp/SHA256SUMS")"
+  [[ -n "$expected_sha" ]] || die "release checksum does not contain $asset"
+  [[ "$expected_sha" =~ ^[a-f0-9]{64}$ ]] || die "invalid checksum for $asset"
+fi
+printf '%s  %s\n' "$expected_sha" "$asset" > "$tmp/SHA256SUMS.asset"
 
 skip_download=0
 if [[ -x "$RELEASE_DIR/rc-pade" && -f "$RELEASE_DIR/.artifact-sha256" ]] \

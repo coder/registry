@@ -110,13 +110,8 @@ afterEach(async () => {
 
 const setup = async (
   vars: Record<string, string> = {},
-  options: { realNetwork?: boolean } = {},
+  options: { realNetwork?: boolean; fixturePin?: "amd64" | "arm64" } = {},
 ) => {
-  const state = await runTerraformApply(import.meta.dir, {
-    ...requiredVars,
-    ...vars,
-  });
-  const instance = findResourceInstance(state, "coder_script", "install");
   const id = await runContainer(IMAGE);
   cleanupFunctions.push(() => removeContainer(id));
 
@@ -128,7 +123,6 @@ const setup = async (
     "mkdir -p /stubs",
     writeFile("/stubs/uname", UNAME_STUB, "0755"),
     writeFile("/stubs/coder", CODER_STUB, "0755"),
-    writeFile("/tmp/run.sh", instance.script, "0755"),
   ];
   if (options.realNetwork) {
     bootstrapParts.push(
@@ -148,6 +142,29 @@ const setup = async (
   if (!options.realNetwork) {
     expect(bootstrap.stderr).toBe("");
   }
+
+  let fixtureVars = {};
+  if (options.fixturePin) {
+    const digest = await execContainer(id, [
+      "sh",
+      "-c",
+      `sha256sum /fixtures/rc-pade-v0.1.0-linux-${options.fixturePin}.tar.gz | awk '{print $1}'`,
+    ]);
+    expect(digest.exitCode).toBe(0);
+    fixtureVars = { rc_pade_archive_sha256: digest.stdout.trim() };
+  }
+  const state = await runTerraformApply(import.meta.dir, {
+    ...requiredVars,
+    ...fixtureVars,
+    ...vars,
+  });
+  const instance = findResourceInstance(state, "coder_script", "install");
+  const wrapper = await execContainer(id, [
+    "sh",
+    "-c",
+    writeFile("/tmp/run.sh", instance.script, "0755"),
+  ]);
+  expect(wrapper.exitCode).toBe(0);
 
   const path = options.realNetwork
     ? `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/stubs`
@@ -198,7 +215,10 @@ describe("rc-pade", () => {
       "utf8",
     );
     expect(renderedInstaller(instance.script)).toBe(
-      template.replace("${RC_PADE_VERSION}", "v0.1.0").replaceAll("$${", "${"),
+      template
+        .replace("${RC_PADE_VERSION}", "v0.1.0")
+        .replace("${RC_PADE_ARCHIVE_SHA256}", "")
+        .replaceAll("${", "${"),
     );
 
     const result = await run();
@@ -251,6 +271,53 @@ describe("rc-pade", () => {
     expect((await sh("cat /tmp/curl.log")).stdout.trim().split("\n")).toEqual([
       `${RELEASE_URL}/SHA256SUMS`,
     ]);
+  });
+
+  it("uses the pinned archive checksum without consulting SHA256SUMS", async () => {
+    const { run, sh } = await setup({}, { fixturePin: "amd64" });
+    await sh("rm /fixtures/SHA256SUMS");
+    const result = await run();
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("using independently pinned checksum");
+    expect((await sh("cat /tmp/curl.log")).stdout.trim()).toBe(
+      `${RELEASE_URL}/rc-pade-v0.1.0-linux-amd64.tar.gz`,
+    );
+    await sh("rm -f /tmp/curl.log /tmp/coder.log");
+    const restarted = await run();
+    expect(restarted.exitCode).toBe(0);
+    expect(restarted.stdout).toContain("already installed");
+    expect((await sh("test -e /tmp/curl.log")).exitCode).not.toBe(0);
+  });
+
+  it("rejects a replaced archive even when the publisher updates SHA256SUMS", async () => {
+    const { run, sh } = await setup({}, { fixturePin: "amd64" });
+    await sh(`printf 'changed' >> /fixtures/rc-pade-v0.1.0-linux-amd64.tar.gz
+cd /fixtures && sha256sum rc-pade-*.tar.gz > SHA256SUMS`);
+    const result = await run();
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stdout + result.stderr).toContain("FAILED");
+    expect((await sh("test -e /tmp/rc-pade.log")).exitCode).not.toBe(0);
+    expect((await sh(`test -e ${RC_PADE_BIN}`)).exitCode).not.toBe(0);
+    expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
+      `exp sync start ${SYNC_NAME}`,
+    );
+  });
+
+  it("does not accept a cached release whose recorded digest differs from the pin", async () => {
+    const { run, sh } = await setup({}, { fixturePin: "amd64" });
+    expect((await run()).exitCode).toBe(0);
+    await sh(`printf '%064d\\n' 0 > /root/.local/share/coder-modules/after-certainty/rc-pade/releases/rc-pade-v0.1.0/.artifact-sha256
+printf 'changed' >> /fixtures/rc-pade-v0.1.0-linux-amd64.tar.gz
+cd /fixtures && sha256sum rc-pade-*.tar.gz > SHA256SUMS
+rm -f /tmp/coder.log /tmp/rc-pade.log`);
+    const result = await run();
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stdout).toContain("cached install invalid or damaged");
+    expect((await sh("test -e /tmp/rc-pade.log")).exitCode).not.toBe(0);
+    expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
+      `exp sync start ${SYNC_NAME}`,
+    );
+    expect((await sh(`test -x ${RC_PADE_BIN}`)).exitCode).toBe(0);
   });
 
   it("does not complete sync when version validation fails", async () => {
@@ -495,7 +562,10 @@ rm -f /tmp/curl.log /tmp/coder.log`);
     expect(sums).toContain(`${AMD64_SHA}  rc-pade-v0.1.0-linux-amd64.tar.gz`);
     expect(sums).toContain(`${ARM64_SHA}  rc-pade-v0.1.0-linux-arm64.tar.gz`);
 
-    const { run, sh } = await setup({}, { realNetwork: true });
+    const { run, sh } = await setup(
+      { rc_pade_archive_sha256: AMD64_SHA },
+      { realNetwork: true },
+    );
     const result = await run();
     if (result.exitCode !== 0) {
       throw new Error(

@@ -25,7 +25,8 @@ module "rc_pade" {
 On workspace start, the module:
 
 1. selects the Linux `amd64` or `arm64` release for the workspace architecture;
-2. downloads the release `SHA256SUMS` and verifies the selected archive;
+2. verifies the selected archive using an independently pinned SHA-256 digest,
+   or downloads the release `SHA256SUMS` if no pin is configured;
 3. installs `rc-pade` under a restart-safe release cache and links
    `~/.local/bin/rc-pade`;
 4. adds `~/.local/bin` to `PATH` in normal shell startup files;
@@ -62,6 +63,24 @@ place.
 > fails; dependents waiting on `scripts` must stay fail-closed until
 > checksum and version validation succeed.
 
+## Release trust and checksum pinning
+
+By default, this module trusts the After-Certainty GitHub release account and
+executes its published binary in the workspace. `SHA256SUMS` comes from the same
+release as the archive: it detects corruption but does not protect against a
+compromised release publisher that replaces both files.
+
+For stronger supply-chain assurance, obtain the expected archive SHA-256 digest
+through an independently trusted source and set `rc_pade_archive_sha256` in the
+workspace template. The pin must correspond to the selected release version and
+Linux architecture (`amd64` or `arm64`); use the appropriate digest for each
+architecture in a multi-architecture template. With a pin configured, the
+installer uses it instead of the release checksum file and fails without
+completing sync if the downloaded archive does not match. A cache is reused only
+when its recorded archive digest matches the expected digest and the executable
+passes validation. This does not protect against an attacker who can modify the
+workspace's local files.
+
 ## Examples
 
 ### Explicit release pin
@@ -72,6 +91,18 @@ module "rc_pade" {
   version         = "1.0.0"
   agent_id        = coder_agent.main.id
   rc_pade_version = "v0.1.0"
+}
+```
+
+### Independent archive checksum pin (Linux amd64)
+
+```tf
+module "rc_pade" {
+  source                 = "registry.coder.com/after-certainty/rc-pade/coder"
+  version                = "1.0.0"
+  agent_id               = coder_agent.main.id
+  rc_pade_version        = "v0.1.0"
+  rc_pade_archive_sha256 = "ffe7d8ab8a7725855b13be656def5f013ff6c8ed93cc739ece98cfde9185598b"
 }
 ```
 

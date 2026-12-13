@@ -25,6 +25,18 @@ variable "rc_pade_version" {
   }
 }
 
+variable "rc_pade_archive_sha256" {
+  description = "Optional independently trusted SHA-256 digest of the release archive for the workspace architecture. Empty uses the publisher's release checksum."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.rc_pade_archive_sha256 == "" || can(regex("^[a-fA-F0-9]{64}$", var.rc_pade_archive_sha256))
+    error_message = "rc_pade_archive_sha256 must be empty or a 64-character hexadecimal SHA-256 digest."
+  }
+}
+
 locals {
   rc_pade_version = startswith(var.rc_pade_version, "v") ? var.rc_pade_version : "v${var.rc_pade_version}"
   sync_name       = "after-certainty-rc-pade-install"
@@ -33,7 +45,8 @@ locals {
   # Direct coder_script (not coder-utils) so sync completes only after a
   # successful checksum-verified install. Bindings dependents wait on scripts.
   install_body = templatefile("${path.module}/scripts/install.sh.tftpl", {
-    RC_PADE_VERSION = local.rc_pade_version
+    RC_PADE_VERSION        = local.rc_pade_version
+    RC_PADE_ARCHIVE_SHA256 = lower(var.rc_pade_archive_sha256)
   })
 
   install_script = <<-EOT
