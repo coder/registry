@@ -10,7 +10,7 @@ tags: [vm, linux, aws, persistent-vm]
 
 Run each workspace on its own Linux EC2 instance. Developers pick the region and the instance type. When a workspace stops, Coder stops the instance instead of deleting it, so the whole disk is there on the next start.
 
-![The aws-dev workspace in Coder, running in us-east-2 on a t3.large with the code-server, Terminal, and VS Code Desktop apps, and the same EC2 instance in the AWS console, tagged Coder_Provisioned = true](../../.images/aws-linux-workspace.png)
+![The aws-dev workspace in Coder, running in us-east-2 on a t3.large with VS Code Desktop, code-server, and Terminal, and in front, the same EC2 instance in the AWS console with its Coder_Provisioned = true tag](../../.images/aws-linux-workspace.png)
 
 ## Why this template
 
