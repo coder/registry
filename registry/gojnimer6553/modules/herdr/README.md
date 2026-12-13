@@ -170,7 +170,7 @@ Agents in Herdr's detached `tmux` session open no IDE, SSH, or web terminal conn
 module "herdr" {
   count    = data.coder_workspace.me.start_count
   source   = "registry.coder.com/gojnimer6553/herdr/coder"
-  version  = "1.0.0"
+  version  = "1.0.1"
   agent_id = coder_agent.main.id
 
   post_start_script = <<-EOT
