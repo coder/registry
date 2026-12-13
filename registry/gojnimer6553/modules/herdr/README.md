@@ -178,7 +178,7 @@ module "herdr" {
     # While any agent in Herdr is working, keep the workspace running.
     nohup flock -n "$HOME/.config/coder-keepalive.lock" bash -c '
       while true; do
-        if herdr agent list 2> /dev/null | grep -q "\"agent_status\":\"working\""; then
+        if herdr agent list 2> /dev/null | jq -e "any(..; .agent_status? == \"working\")" > /dev/null; then
           "$HOME/.local/bin/coder-keepalive"
         fi
         sleep 60
