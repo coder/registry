@@ -218,7 +218,7 @@ describe("rc-pade", () => {
       template
         .replace("${RC_PADE_VERSION}", "v0.1.0")
         .replace("${RC_PADE_ARCHIVE_SHA256}", "")
-        .replaceAll("${", "${"),
+        .replaceAll("$${", () => "${"),
     );
 
     const result = await run();
