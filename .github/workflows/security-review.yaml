@@ -50,6 +50,22 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # The scan rules come from the base branch, so a PR cannot change them.
+      - name: Checkout scan rules from the base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .base
+          sparse-checkout: .github/security-review
+          persist-credentials: false
+
+      # Claude Code loads hooks, settings, and MCP servers from the working
+      # directory, and a PR could add them to run code next to the API key.
+      # The action reads the diff from the API, so removing them is safe.
+      - name: Remove agent config from the PR checkout
+        run: |
+          find . -path ./.base -prune -o \( -name .claude -o -name 'CLAUDE*.md' -o -name .mcp.json \) -print0 | xargs -0 rm -rf
+
       - name: Run security review
         uses: anthropics/claude-code-security-review@0c6a49f1fa56a1d472575da86a94dbc1edb78eda # main; this repo requires SHA pins
         with:
@@ -58,7 +74,7 @@ jobs:
           claude-api-key: ${{ secrets.DOGFOOD_GATEWAY_TOKEN }}
           claude-model: claude-opus-5-5
           # The action runs from its own directory, so the path must be absolute.
-          custom-security-scan-instructions: ${{ github.workspace }}/.github/security-review/scan-instructions.md
+          custom-security-scan-instructions: ${{ github.workspace }}/.base/.github/security-review/scan-instructions.md
 
       - name: Fail on high-severity findings
         run: |

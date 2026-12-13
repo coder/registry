@@ -6,6 +6,7 @@ This repository holds Terraform modules and templates for Coder. Users add them 
 - Network exposure: an app or port shared with `share = "public"`, or a service that listens on `0.0.0.0` with no authentication.
 - Too much privilege: `sudo`, a privileged container, or a mounted Docker socket that the module does not need.
 - Changes to `.github/workflows`: new secrets, wider `permissions`, `pull_request_target`, or PR text (title, body, branch name) used directly in a `run:` step.
+- New or changed AI agent config, such as `.claude/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, or agent hooks: these can run commands when an agent opens the repo, including in CI jobs that hold secrets.
 
 Also check for signs that the change is malicious on purpose. Report these even when the code works as written:
 
