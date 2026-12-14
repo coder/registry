@@ -72,6 +72,17 @@ module "rc_cli" {
 }
 ```
 
+## Release trust
+
+This module trusts the [`runtimeconditions/rc-cli` GitHub release account](https://github.com/runtimeconditions/rc-cli/releases)
+for both the executable archive and its `SHA256SUMS` file. Checksum verification
+checks archive integrity against the published digest, not independent publisher
+authenticity. A compromised upstream release account could publish a malicious
+archive and matching checksum that the installer would accept and execute in the
+workspace. Pinning `rc_version` selects a release tag; it does not independently
+pin the archive digest. Use this module only if you trust the upstream release
+publisher and its release process.
+
 ## Boundaries
 
 - Default pin is released **`v0.6.3`**.
