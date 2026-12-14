@@ -623,7 +623,14 @@ describe("agent-relay-claude-code", () => {
 
   it("replaces a runner orphaned by a killed supervisor", async () => {
     const { id, scripts } = await setup({ install_cli: "false" });
-    await stubClaude(id, "sleep 120");
+    // KILL also stops the runner, so record the TERM to tell the two apart.
+    await stubClaude(
+      id,
+      [
+        `trap 'echo "$$" >/tmp/claude-term; exit 0' TERM`,
+        "sleep 120 & wait $!",
+      ].join("\n"),
+    );
     const first = await runDispatched(id, scripts);
     expect(first.start.exitCode, first.start.stdout).toBe(0);
     const oldPid = Number(
@@ -664,6 +671,9 @@ describe("agent-relay-claude-code", () => {
       `test ! -e /proc/${oldPid}/stat || grep -q ') Z ' /proc/${oldPid}/stat`,
     ]);
     expect(oldStat.exitCode).toBe(0);
+    // No live supervisor passes TERM on, so cleanup must send it itself.
+    const termed = await execContainer(id, ["cat", "/tmp/claude-term"]);
+    expect(termed.stdout.trim(), termed.stderr).toBe(String(oldPid));
   });
 
   it("stops the detached runner before starting another one", async () => {
