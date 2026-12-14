@@ -7,8 +7,10 @@
 # GitHub and only writes the PR comment.
 #
 # Two triggers:
-#   - pull_request: runs automatically for same-repo PRs. Fork PRs are
-#     skipped because secrets are unavailable to them.
+#   - pull_request_target: runs automatically for same-repo PRs. It runs
+#     this workflow file from main, so a PR branch can't edit the workflow
+#     to read DOGFOOD_GATEWAY_TOKEN. Fork PRs are skipped and need a
+#     maintainer dispatch.
 #   - workflow_dispatch: a maintainer with write access runs the check on
 #     demand for any PR (including fork PRs), passing the PR number and
 #     the reviewed head commit SHA. The run fails if the PR head no longer
@@ -27,7 +29,7 @@
 # Symbolic links in the PR's registry/ tree are rejected, and the scoring
 # script reads only regular files inside each module directory.
 #
-# Required repository secrets:
+# Required secrets, in environment coder-integrations (main only):
 #   DOGFOOD_GATEWAY_TOKEN  dogfood.cdr.dev token, used as the API key for the
 #                          AI Gateway's `anthropic` provider instead of a raw
 #                          Anthropic key.
@@ -38,7 +40,9 @@
 name: Module Scorecard Check
 
 on:
-  pull_request:
+  # Safe because nothing from the PR is executed (see above), and the
+  # checkout is main, not the PR head.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     paths:
       - "registry/*/modules/**"
   workflow_dispatch:
@@ -68,13 +72,14 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    environment: coder-integrations
     timeout-minutes: 30
     steps:
       - name: Checkout trusted base
-        # For workflow_dispatch this is the selected branch; for pull_request it
-        # is the test merge commit of a same-repo PR. Either way the
-        # .github/scorecard scripts executed below come from the base
-        # repository, never from a fork.
+        # For workflow_dispatch this is the selected branch; for
+        # pull_request_target it is main. Either way the .github/scorecard
+        # scripts executed below come from the base repository, never from
+        # the PR.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

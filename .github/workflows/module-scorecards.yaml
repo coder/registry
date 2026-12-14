@@ -8,7 +8,7 @@
 # Pushes that touch individual modules re-score only those modules; the
 # index is rebuilt either way.
 #
-# Required repository secrets:
+# Required secrets, in environment coder-integrations (main only):
 #   DOGFOOD_GATEWAY_TOKEN  dogfood.cdr.dev token, used as the API key for the
 #                          AI Gateway's `anthropic` provider.
 #
@@ -41,6 +41,7 @@ jobs:
   score:
     name: Score modules and update discussions
     runs-on: ubuntu-latest
+    environment: coder-integrations
     timeout-minutes: 240
     steps:
       - name: Checkout
