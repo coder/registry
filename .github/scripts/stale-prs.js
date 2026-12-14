@@ -1,18 +1,33 @@
-// Labels and closes pull requests that are waiting on their author.
+// Labels open pull requests with whose turn it is, and closes PRs that wait
+// on their author for too long.
 //
 // A PR is waiting on its author when the latest comment or review from someone
 // other than the author is newer than the author's latest comment, review, or
 // push. Only feedback from users with triage access or higher counts, so
 // drive-by comments cannot start the clock. Bots and slash commands such as
 // /scorecard are ignored, and an approval does not count as waiting on the
-// author. PRs with no feedback yet and PRs opened by bots are never labeled.
+// author.
 //
-// - Waiting on the author for DAYS_BEFORE_STALE days: add the stale label.
-// - Still waiting DAYS_BEFORE_CLOSE days after labeling: close the PR.
-// - The author comments, reviews, or pushes: remove the stale label.
+// Every open PR gets at most one of these labels:
 //
-// PRs are processed oldest first, and at most OPERATIONS_PER_RUN label or
-// close actions are taken per run. Set DRY_RUN=true to only log actions.
+// - on-hold: set by a person. The bot removes the other labels and leaves the
+//   PR alone until on-hold is removed.
+// - Draft PRs get no turn label. Drafts from non-maintainers are never staled
+//   or closed.
+// - waiting-for-author: a reviewer is waiting on the author.
+// - waiting-for-maintainer: everything else, such as a new PR, a PR where the
+//   author replied or pushed, or an approved PR that is not merged.
+//
+// - Waiting on the author for DAYS_BEFORE_STALE days: also add stale.
+// - PRs from authors with triage access or higher, including drafts, also get
+//   stale after DAYS_BEFORE_STALE days without author activity, even when
+//   waiting on a maintainer, since maintainers can move their own PRs forward.
+// - Still stale DAYS_BEFORE_CLOSE days after that: comment and close.
+// - The author comments, reviews, or pushes: remove stale.
+//
+// Bot PRs are skipped. Set PR_NUMBER to check one PR, or leave it empty to
+// check all open PRs, oldest first. At most OPERATIONS_PER_RUN label, comment,
+// or close actions are taken per run. Set DRY_RUN=true to only log actions.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -161,7 +176,26 @@ async function getActivity({
   return activity;
 }
 
-async function ensureLabel({ github, owner, repo, name, dryRun, core }) {
+const LABELS = {
+  stale: {
+    color: "ededed",
+    description: "Waiting on the author; closes automatically if no reply",
+  },
+  waitingForAuthor: {
+    color: "fbca04",
+    description: "A reviewer is waiting on the PR author",
+  },
+  waitingForMaintainer: {
+    color: "0e8a16",
+    description: "The PR author is waiting on a maintainer",
+  },
+  onHold: {
+    color: "5319e7",
+    description: "Paused on purpose; turn labels and stale checks are skipped",
+  },
+};
+
+async function ensureLabel({ github, owner, repo, name, spec, dryRun, core }) {
   try {
     await github.rest.issues.getLabel({ owner, repo, name });
   } catch (error) {
@@ -171,23 +205,25 @@ async function ensureLabel({ github, owner, repo, name, dryRun, core }) {
     const verb = dryRun ? "[dry run] Would create" : "Creating";
     core.info(`${verb} label "${name}"`);
     if (!dryRun) {
-      await github.rest.issues.createLabel({
-        owner,
-        repo,
-        name,
-        color: "ededed",
-        description: "Waiting on the author; closes automatically if no reply",
-      });
+      await github.rest.issues.createLabel({ owner, repo, name, ...spec });
     }
   }
 }
 
 module.exports = async ({ github, context, core }) => {
   const { owner, repo } = context.repo;
-  const staleLabel = process.env.STALE_LABEL || "stale";
+  const names = {
+    stale: process.env.STALE_LABEL || "stale",
+    waitingForAuthor:
+      process.env.WAITING_FOR_AUTHOR_LABEL || "waiting-for-author",
+    waitingForMaintainer:
+      process.env.WAITING_FOR_MAINTAINER_LABEL || "waiting-for-maintainer",
+    onHold: process.env.ON_HOLD_LABEL || "on-hold",
+  };
   const daysBeforeStale = Number(process.env.DAYS_BEFORE_STALE || 7);
   const daysBeforeClose = Number(process.env.DAYS_BEFORE_CLOSE || 3);
   const operationsPerRun = Number(process.env.OPERATIONS_PER_RUN || 60);
+  const prNumber = Number(process.env.PR_NUMBER || 0);
   const dryRun = process.env.DRY_RUN === "true";
   const now = Date.now();
   let operations = 0;
@@ -201,16 +237,36 @@ module.exports = async ({ github, context, core }) => {
     }
   };
 
-  await ensureLabel({ github, owner, repo, name: staleLabel, dryRun, core });
+  for (const [key, spec] of Object.entries(LABELS)) {
+    await ensureLabel({
+      github,
+      owner,
+      repo,
+      name: names[key],
+      spec,
+      dryRun,
+      core,
+    });
+  }
 
-  const prs = await github.paginate(github.rest.pulls.list, {
-    owner,
-    repo,
-    state: "open",
-    sort: "created",
-    direction: "asc",
-    per_page: 100,
-  });
+  let prs;
+  if (prNumber) {
+    const { data } = await github.rest.pulls.get({
+      owner,
+      repo,
+      pull_number: prNumber,
+    });
+    prs = data.state === "open" ? [data] : [];
+  } else {
+    prs = await github.paginate(github.rest.pulls.list, {
+      owner,
+      repo,
+      state: "open",
+      sort: "created",
+      direction: "asc",
+      per_page: 100,
+    });
+  }
   core.info(`Checking ${prs.length} open PRs`);
 
   for (const pr of prs) {
@@ -224,47 +280,106 @@ module.exports = async ({ github, context, core }) => {
       continue;
     }
 
-    const isStale = pr.labels.some((label) => label.name === staleLabel);
-    const activity = await getActivity({
-      github,
-      owner,
-      repo,
-      pr,
-      staleLabel,
-      permissionCache,
-    });
-    const waitingOnAuthor =
-      activity.lastOtherAt > activity.lastAuthorAt &&
-      !activity.lastOtherIsApproval;
     const issue = { owner, repo, issue_number: pr.number };
+    const current = new Set(pr.labels.map((label) => label.name));
+    // Labels this script manages that the PR should have. on-hold is set by
+    // people, so it is never added or removed here.
+    const managed = [
+      names.stale,
+      names.waitingForAuthor,
+      names.waitingForMaintainer,
+    ];
+    const wanted = new Set();
+    let close = false;
 
-    if (isStale) {
-      // If the label event is missing, never close based on unknown timing.
-      const labeledAt = activity.staleLabeledAt || now;
-      if (!waitingOnAuthor || activity.lastAuthorAt > labeledAt) {
-        await act(`remove "${staleLabel}" from #${pr.number}`, () =>
-          github.rest.issues.removeLabel({ ...issue, name: staleLabel }),
-        );
-      } else if (now - labeledAt >= daysBeforeClose * DAY_MS) {
-        await act(`close #${pr.number}`, () =>
-          github.rest.pulls.update({
-            owner,
-            repo,
-            pull_number: pr.number,
-            state: "closed",
-          }),
+    // Maintainers can move their own PRs forward, so their PRs, including
+    // drafts, go stale when the author has been inactive, whoever's turn it
+    // is.
+    const byMaintainer =
+      !current.has(names.onHold) &&
+      (await canTriage({
+        github,
+        owner,
+        repo,
+        login: pr.user.login,
+        cache: permissionCache,
+      }));
+
+    if (current.has(names.onHold) || (pr.draft && !byMaintainer)) {
+      // Paused or not ready for review: no turn label and no stale clock.
+    } else {
+      const activity = await getActivity({
+        github,
+        owner,
+        repo,
+        pr,
+        staleLabel: names.stale,
+        permissionCache,
+      });
+      const waitingOnAuthor =
+        activity.lastOtherAt > activity.lastAuthorAt &&
+        !activity.lastOtherIsApproval;
+      // Drafts are not ready for review, so they get no turn label.
+      if (!pr.draft) {
+        wanted.add(
+          waitingOnAuthor ? names.waitingForAuthor : names.waitingForMaintainer,
         );
       }
+
+      // The stale clock starts when a reviewer starts waiting on the author,
+      // or at the author's last activity for maintainer PRs.
+      let staleSince = 0;
+      if (waitingOnAuthor) {
+        staleSince = activity.lastOtherAt;
+      } else if (byMaintainer) {
+        staleSince = Math.max(activity.lastAuthorAt, toTime(pr.created_at));
+      }
+
+      if (staleSince) {
+        // If the label event is missing, never close based on unknown timing.
+        const labeledAt = activity.staleLabeledAt || now;
+        if (current.has(names.stale) && activity.lastAuthorAt <= labeledAt) {
+          wanted.add(names.stale);
+          if (now - labeledAt >= daysBeforeClose * DAY_MS) {
+            close = true;
+          }
+        } else if (now - staleSince >= daysBeforeStale * DAY_MS) {
+          wanted.add(names.stale);
+        }
+      }
+    }
+
+    if (close) {
+      const days = daysBeforeStale + daysBeforeClose;
+      await act(`comment on and close #${pr.number}`, async () => {
+        await github.rest.issues.createComment({
+          ...issue,
+          body: `Closing because this PR had no activity from its author for ${days} days. Push or reply, then reopen it.`,
+        });
+        await github.rest.pulls.update({
+          owner,
+          repo,
+          pull_number: pr.number,
+          state: "closed",
+        });
+      });
       continue;
     }
 
-    if (
-      waitingOnAuthor &&
-      now - activity.lastOtherAt >= daysBeforeStale * DAY_MS
-    ) {
-      await act(`add "${staleLabel}" to #${pr.number}`, () =>
-        github.rest.issues.addLabels({ ...issue, labels: [staleLabel] }),
+    const toAdd = managed.filter(
+      (name) => wanted.has(name) && !current.has(name),
+    );
+    if (toAdd.length) {
+      await act(`add ${toAdd.join(", ")} to #${pr.number}`, () =>
+        github.rest.issues.addLabels({ ...issue, labels: toAdd }),
       );
+    }
+    for (const name of managed) {
+      if (current.has(name) && !wanted.has(name)) {
+        await act(`remove ${name} from #${pr.number}`, () =>
+          github.rest.issues.removeLabel({ ...issue, name }),
+        );
+      }
     }
   }
 
