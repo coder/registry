@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+MODULE_DIR="$HOME/.coder-modules/noahjenkins/t3-code"
+PORT='${PORT}'
+TAILSCALE='${TAILSCALE}'
+WORKSPACE_NAME='${WORKSPACE_NAME}'
+T3_HOME=$(printf '%s' '${T3_HOME_B64}' | base64 -d)
+
+case "$T3_HOME" in
+  "") T3_HOME="$HOME/.t3" ;;
+  \~) T3_HOME="$HOME" ;;
+  \~/*) T3_HOME="$HOME/$${T3_HOME#\~/}" ;;
+esac
+export T3CODE_HOME="$T3_HOME"
+export PATH="$MODULE_DIR/bin:$PATH"
+
+if [ "$TAILSCALE" = true ]; then
+  echo "Scan the QR code with the T3 Code mobile app, or open the pairing URL in the T3 Code desktop app."
+  echo
+  t3 pair --tailscale --ttl 10m --label "Paired from Coder"
+else
+  echo "Pair the T3 Code desktop app over Coder Connect (Coder Desktop)."
+  echo "Open this pairing URL in the T3 Code desktop app within 10 minutes:"
+  echo
+  t3 auth pairing create --ttl 10m --label "Paired from Coder" \
+    --base-url "http://$WORKSPACE_NAME.coder:$PORT"
+  echo
+  echo "If your Coder deployment uses a different Coder Connect hostname suffix, replace .coder in the URL."
+  echo "For the mobile app, use T3 Connect or enable Tailscale in this module."
+fi
+
+echo
+read -r -p "Press Enter to close." _
