@@ -2,9 +2,22 @@
 # on the lines it flags. It calls Claude through the Coder AI Gateway on
 # dogfood.cdr.dev, so no Anthropic key is stored here.
 #
-# Only same-repo PRs are reviewed. Fork PRs get no secrets, so the action
-# cannot reach the gateway for them. The action is not hardened against
-# prompt injection, and Anthropic says to run it only on trusted PRs.
+# It runs on pull_request_target, so this file always comes from main and
+# the gateway token can live in the main-only coder-integrations environment.
+# A PR cannot change this workflow to read the token; a change here only
+# takes effect after it merges. Only same-repo PRs are reviewed; fork PRs are
+# skipped.
+#
+# Nothing from the PR is executed. The PR is checked out only so Claude can
+# read it. The review scripts come from Anthropic's repository at a pinned
+# commit, and the scan rules come from main. Anthropic's action only runs on
+# pull_request events, so its two scripts are called directly instead of
+# using `uses:`.
+#
+# Claude runs headless, and managed settings on the runner deny every tool
+# except reading and searching files. A PR cannot override managed settings.
+# The action is not hardened against prompt injection, and Anthropic says to
+# run it only on trusted PRs.
 #
 # The registry-specific rules in .github/security-review/scan-instructions.md
 # are adapted from the Coder Security team's quick-pr-review skill:
@@ -13,16 +26,16 @@
 # Every push is reviewed again, so the check always reflects the current code.
 # A HIGH finding fails the job. MEDIUM and LOW findings only leave comments.
 #
-# Required repository secrets:
+# Required secrets, in environment coder-integrations (main only):
 #   DOGFOOD_GATEWAY_TOKEN  dogfood.cdr.dev token for the coder-integrations
 #                          service account, scoped to user:read_personal so it
 #                          can only call the AI Gateway. A step checks this.
-#                          It is the API key for the AI Gateway.
 
 name: Security Review
 
 on:
-  pull_request:
+  # Safe because nothing from the PR is executed (see above).
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
 
 permissions: {}
 
@@ -37,22 +50,26 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
+    environment: coder-integrations
     timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: write
     env:
+      # Anthropic's review scripts, at the commit this workflow was reviewed with.
+      REVIEW_REPO: https://github.com/anthropics/claude-code-security-review
+      REVIEW_SHA: 0c6a49f1fa56a1d472575da86a94dbc1edb78eda
       ANTHROPIC_BASE_URL: https://dogfood.cdr.dev/api/v2/ai-gateway/anthropic
     steps:
-      - name: Checkout
+      # Claude reads the PR's files from here. Nothing in it is run.
+      - name: Checkout the PR to read
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 2
           persist-credentials: false
 
-      # The scan rules come from the base branch, so a PR cannot change them.
-      - name: Checkout scan rules from the base branch
+      - name: Checkout scan rules from main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
@@ -60,12 +77,37 @@ jobs:
           sparse-checkout: .github/security-review
           persist-credentials: false
 
-      # Claude Code loads hooks, settings, and MCP servers from the working
-      # directory, and a PR could add them to run code next to the API key.
-      # The action reads the diff from the API, so removing them is safe.
+      # Claude Code loads hooks, settings, instructions and MCP servers from
+      # the working directory. The managed settings below already block them,
+      # and this removes them as a second layer.
       - name: Remove agent config from the PR checkout
         run: |
-          find . -path ./.base -prune -o \( -name .claude -o -name 'CLAUDE*.md' -o -name .mcp.json \) -print0 | xargs -0 rm -rf
+          find . -path ./.base -prune -o \( -name .claude -o -name 'CLAUDE*.md' -o -name AGENTS.md -o -name .mcp.json \) -print0 | xargs -0 rm -rf
+
+      # Managed settings take precedence over every other settings file, and
+      # a deny always wins. Reading /proc is denied so Claude cannot read the
+      # token from the process environment.
+      - name: Restrict Claude to reading files
+        run: |
+          sudo mkdir -p /etc/claude-code
+          sudo tee /etc/claude-code/managed-settings.json > /dev/null <<'EOF'
+          {
+            "permissions": {
+              "deny": [
+                "Bash",
+                "Edit",
+                "Write",
+                "MultiEdit",
+                "NotebookEdit",
+                "WebFetch",
+                "WebSearch",
+                "Read(//proc/**)"
+              ]
+            },
+            "disableAllHooks": true,
+            "enableAllProjectMcpServers": false
+          }
+          EOF
 
       # The token must only reach the AI Gateway (scope user:read_personal).
       # A full-access token can list its own API keys; a scoped one gets 404.
@@ -80,19 +122,40 @@ jobs:
             exit 1
           fi
 
+      # Outside the workspace, so Claude does not read the scripts as part of
+      # the PR.
+      - name: Install the review scripts
+        run: |
+          git init -q "$RUNNER_TEMP/review"
+          git -C "$RUNNER_TEMP/review" fetch -q --depth 1 "$REVIEW_REPO" "$REVIEW_SHA"
+          git -C "$RUNNER_TEMP/review" checkout -q FETCH_HEAD
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r "$RUNNER_TEMP/review/claudecode/requirements.txt"
+          npm install -g @anthropic-ai/claude-code
+
       - name: Run security review
-        uses: anthropics/claude-code-security-review@0c6a49f1fa56a1d472575da86a94dbc1edb78eda # main; this repo requires SHA pins
-        with:
-          comment-pr: true
-          run-every-commit: true
-          claude-api-key: ${{ secrets.DOGFOOD_GATEWAY_TOKEN }}
-          claude-model: claude-opus-5-5
-          # The action runs from its own directory, so the path must be absolute.
-          custom-security-scan-instructions: ${{ github.workspace }}/.base/.github/security-review/scan-instructions.md
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ANTHROPIC_API_KEY: ${{ secrets.DOGFOOD_GATEWAY_TOKEN }}
+          CLAUDE_MODEL: claude-opus-5-5
+          ENABLE_CLAUDE_FILTERING: "true"
+          CUSTOM_SECURITY_SCAN_INSTRUCTIONS: ${{ github.workspace }}/.base/.github/security-review/scan-instructions.md
+          REPO_PATH: ${{ github.workspace }}
+        run: |
+          cd "$RUNNER_TEMP/review"
+          PYTHONPATH="$PWD" "$RUNNER_TEMP/venv/bin/python" -u claudecode/github_action_audit.py > "$GITHUB_WORKSPACE/claudecode-results.json" || echo "::warning::The review script exited with code $?."
+          cd "$GITHUB_WORKSPACE"
+          jq '.findings // []' claudecode-results.json > findings.json || echo '[]' > findings.json
+
+      - name: Comment on the PR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node "$RUNNER_TEMP/review/scripts/comment-pr-findings.js"
 
       - name: Fail on high-severity findings
         run: |
-          if [[ ! -f claudecode-results.json ]]; then
+          if [[ ! -s claudecode-results.json ]]; then
             echo "::error::The security review produced no results."
             exit 1
           fi
