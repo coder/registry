@@ -346,6 +346,92 @@ describe("t3-code", () => {
     });
   });
 
+  describe("tailscale", () => {
+    // Stands in for the Tailscale release so the install script skips the
+    // download. `up` fails when /tmp/tailscale-up-fails exists.
+    const mockTailscale = async (id: string) => {
+      await writeExecutable({
+        containerId: id,
+        filePath: "/tmp/ts-mock-tailscale",
+        content: [
+          "#!/bin/bash",
+          'printf "%s\\n" "$*" >> /tmp/tailscale-calls',
+          'case " $* " in',
+          '  *" status --json "*)',
+          "    state=NeedsLogin; [ -e /tmp/tailscale-running ] && state=Running",
+          '    printf \'{\\n  "BackendState": "%s"\\n}\\n\' "$state" ;;',
+          '  *" status "*) [ -e /tmp/tailscale-running ] ;;',
+          '  *" up "*)',
+          '    if [ -e /tmp/tailscale-up-fails ]; then echo "invalid key" >&2; exit 1; fi',
+          "    touch /tmp/tailscale-running ;;",
+          "esac",
+        ].join("\n"),
+      });
+      await writeExecutable({
+        containerId: id,
+        filePath: "/tmp/ts-mock-tailscaled",
+        content: [
+          "#!/bin/bash",
+          'for a; do case "$a" in --socket=*) sock="${a#--socket=}" ;; esac; done',
+          "exec python3 -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(3600)' \"$sock\"",
+        ].join("\n"),
+      });
+      const dir =
+        "/home/coder/.coder-modules/noahjenkins/t3-code/tailscale/1.106.5";
+      await execContainer(
+        id,
+        [
+          "bash",
+          "-c",
+          `mkdir -p ${dir} && cp /tmp/ts-mock-tailscale ${dir}/tailscale && cp /tmp/ts-mock-tailscaled ${dir}/tailscaled`,
+        ],
+        ["--user", "coder"],
+      );
+    };
+
+    test("signs in and publishes T3 Code with Tailscale Serve", async () => {
+      const { id, scripts, env } = await setup({
+        tailscale_auth_key: "tskey-auth-test",
+        tailscale_hostname: "ts-test",
+      });
+      await mockTailscale(id);
+      await installAndStart(id, scripts, env);
+
+      const tsCalls = await readFileContainer(id, "/tmp/tailscale-calls");
+      expect(tsCalls).toContain(
+        "up --auth-key=tskey-auth-test --hostname=ts-test --timeout=60s",
+      );
+      const calls = await readFileContainer(id, mockCalls);
+      expect(calls).toContain(`--port ${port} --tailscale-serve`);
+    });
+
+    test("starts T3 Code without Tailscale when sign-in fails", async () => {
+      const { id, scripts, env } = await setup({
+        tailscale_auth_key: "tskey-auth-used",
+      });
+      await mockTailscale(id);
+      await execContainer(id, ["touch", "/tmp/tailscale-up-fails"]);
+      const start = await installAndStart(id, scripts, env);
+      expect(start.stdout).toContain("Tailscale sign-in failed");
+
+      const calls = await readFileContainer(id, mockCalls);
+      expect(calls).toContain(
+        `serve --no-browser --host 127.0.0.1 --port ${port}`,
+      );
+      expect(calls).not.toContain("--tailscale-serve");
+      const health = await execContainer(id, [
+        "curl",
+        "-s",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code}",
+        `http://127.0.0.1:${launcherPort}/healthz`,
+      ]);
+      expect(health.stdout).toBe("200");
+    });
+  });
+
   test("start logs stay private", async () => {
     const { id, scripts } = await setup();
     await installAndStart(id, scripts);

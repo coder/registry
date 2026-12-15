@@ -19,6 +19,8 @@ if [ "$TAILSCALE" = true ]; then
   echo "Scan the QR code with the T3 Code mobile app, or open the pairing URL in the T3 Code desktop app."
   echo
   t3 pair --tailscale --ttl 10m --label "Paired from Coder"
+  echo
+  echo "If the note above says the HTTPS endpoint has not answered, you can ignore it. The workspace cannot reach its own tailnet address, but your devices can."
 else
   echo "Pair the T3 Code desktop app over Coder Connect (Coder Desktop)."
   echo "Open this pairing URL in the T3 Code desktop app within 10 minutes:"

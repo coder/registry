@@ -51,19 +51,43 @@ T3 Code listens on `127.0.0.1` only. Choose how other devices reach it:
 
 ### Tailscale
 
-Use an [ephemeral, pre-approved auth key](https://tailscale.com/kb/1085/auth-keys), and pass it from a secret rather than a literal:
+Each user joins their own tailnet, so ask for the auth key as a workspace parameter. Create a [reusable, ephemeral, pre-approved auth key](https://tailscale.com/kb/1085/auth-keys). Ephemeral nodes are removed after the workspace stops, and a one-time key cannot sign the workspace in again after that.
 
 ```tf
+data "coder_parameter" "tailscale_auth_key" {
+  name         = "tailscale_auth_key"
+  display_name = "Tailscale auth key"
+  description  = "Optional. A reusable, ephemeral, pre-approved key for the T3 Code mobile and desktop apps."
+  type         = "string"
+  default      = ""
+  mutable      = true
+  styling      = jsonencode({ mask_input = true })
+}
+
 module "t3-code" {
   count              = data.coder_workspace.me.start_count
   source             = "registry.coder.com/noahjenkins/t3-code/coder"
   version            = "1.0.0"
   agent_id           = coder_agent.main.id
-  tailscale_auth_key = var.tailscale_auth_key
+  tailscale_auth_key = data.coder_parameter.tailscale_auth_key.value
 }
 ```
 
-The node is named `<workspace>-<owner>` unless you set `tailscale_hostname`. Do not enable this if the workspace image already runs `tailscaled`.
+Coder stores parameter values in its database, where template administrators can read them.
+
+Your tailnet policy must let your devices reach the workspace on port 443. The default policy allows this. If you have changed it, add a grant such as:
+
+```json
+{
+  "src": ["autogroup:member"],
+  "dst": ["autogroup:self"],
+  "ip": ["tcp:443"]
+}
+```
+
+Without it, the apps report that the environment endpoint timed out, and `tailscaled.log` shows `Drop: ... no rules matched`.
+
+The node is named `<workspace>-<owner>` unless you set `tailscale_hostname`. If Tailscale cannot sign in, T3 Code still starts without it. Do not enable this if the workspace image already runs `tailscaled`.
 
 ### T3 Connect
 

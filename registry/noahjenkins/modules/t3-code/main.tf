@@ -125,7 +125,7 @@ variable "connect_app" {
 }
 
 variable "tailscale_auth_key" {
-  description = "A Tailscale auth key. When set, the module runs a rootless Tailscale node and publishes T3 Code to your tailnet with Tailscale Serve. Use an ephemeral, pre-approved key."
+  description = "A Tailscale auth key. When set, the module runs a rootless Tailscale node and publishes T3 Code to your tailnet with Tailscale Serve. Use a reusable, ephemeral, pre-approved key."
   type        = string
   default     = ""
   sensitive   = true
@@ -266,15 +266,13 @@ resource "coder_app" "t3_code" {
 # T3 Code itself. It is hidden because opening it directly skips the
 # launcher, and T3 Code then asks for a pairing token.
 resource "coder_app" "t3_code_server" {
-  count        = var.web_app ? 1 : 0
-  agent_id     = var.agent_id
-  slug         = local.server_slug
-  display_name = "${var.display_name} Server"
-  icon         = var.icon
-  url          = "http://localhost:${var.port}/"
-  subdomain    = true
-  share        = "owner"
-  hidden       = true
+  count     = var.web_app ? 1 : 0
+  agent_id  = var.agent_id
+  slug      = local.server_slug
+  url       = "http://localhost:${var.port}/"
+  subdomain = true
+  share     = "owner"
+  hidden    = true
 }
 
 resource "coder_app" "pair" {
