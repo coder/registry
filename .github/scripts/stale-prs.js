@@ -26,7 +26,8 @@
 // - Still stale DAYS_BEFORE_CLOSE days after that: comment and close.
 // - The author comments, reviews, or pushes: remove stale.
 //
-// Bot PRs are skipped. Set PR_NUMBER to check one PR, or leave it empty to
+// Bot PRs are skipped. Set PR_NUMBER to check one PR, or PR_HEAD_SHA to check
+// the open PR whose head is that commit, or leave both empty to
 // check all open PRs, oldest first. At most OPERATIONS_PER_RUN label, comment,
 // or close actions are taken per run. Set DRY_RUN=true to only log actions.
 
@@ -232,6 +233,7 @@ module.exports = async ({ github, context, core }) => {
   const daysBeforeClose = Number(process.env.DAYS_BEFORE_CLOSE || 3);
   const operationsPerRun = Number(process.env.OPERATIONS_PER_RUN || 60);
   const prNumber = Number(process.env.PR_NUMBER || 0);
+  const prHeadSha = process.env.PR_HEAD_SHA || "";
   const dryRun = process.env.DRY_RUN === "true";
   const now = Date.now();
   let operations = 0;
@@ -274,6 +276,11 @@ module.exports = async ({ github, context, core }) => {
       direction: "asc",
       per_page: 100,
     });
+    // A workflow_run event names the PR's head commit, not the PR: GitHub
+    // leaves its pull_requests list empty for fork PRs.
+    if (prHeadSha) {
+      prs = prs.filter((pr) => pr.head.sha === prHeadSha);
+    }
   }
   core.info(`Checking ${prs.length} open PRs`);
 
