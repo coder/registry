@@ -6,6 +6,7 @@ import {
   afterEach,
   setDefaultTimeout,
 } from "bun:test";
+import { spawn } from "bun";
 import {
   execContainer,
   findResourceInstance,
@@ -51,6 +52,33 @@ const JSONC_EXTENSIONS_JSON = `{
   ]
 }`;
 
+// Every container test needs jq and curl. Installing them with apt-get in
+// each test made the suite flaky: a slow Ubuntu mirror could hang one install
+// past the test timeout. Build the image once, with apt retries and timeouts,
+// so a bad mirror costs one retry in beforeAll instead of a failed test.
+const TEST_IMAGE = "registry-test/code-server:ubuntu-22.04";
+const TEST_IMAGE_DOCKERFILE = `FROM ubuntu:22.04
+RUN apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update -qq \\
+  && apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y -qq --no-install-recommends ca-certificates curl jq \\
+  && rm -rf /var/lib/apt/lists/*
+`;
+
+const buildTestImage = async () => {
+  const proc = spawn(["docker", "build", "-q", "-t", TEST_IMAGE, "-"], {
+    stdin: new Blob([TEST_IMAGE_DOCKERFILE]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new Error(`docker build ${TEST_IMAGE} failed:\n${stdout}${stderr}`);
+  }
+};
+
 let cleanupContainers: string[] = [];
 
 afterEach(async () => {
@@ -65,9 +93,12 @@ afterEach(async () => {
 });
 
 describe("code-server", async () => {
-  beforeAll(async () => {
-    await runTerraformInit(import.meta.dir);
-  });
+  beforeAll(
+    async () => {
+      await Promise.all([runTerraformInit(import.meta.dir), buildTestImage()]);
+    },
+    5 * 60 * 1000,
+  );
 
   testRequiredVariables(import.meta.dir, {
     agent_id: "foo",
@@ -102,7 +133,7 @@ describe("code-server", async () => {
       settings: '{"editor.fontSize": 14}',
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(TEST_IMAGE);
     cleanupContainers.push(containerId);
 
     // Create a mock code-server CLI
@@ -146,11 +177,9 @@ chmod +x /tmp/code-server/bin/code-server`,
       settings: '{"new.setting": "new_value"}',
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(TEST_IMAGE);
     cleanupContainers.push(containerId);
 
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
     await execContainer(containerId, [
       "bash",
       "-c",
@@ -200,11 +229,9 @@ chmod +x /tmp/code-server/bin/code-server`,
       machine_settings: '{"template.setting": "template_value"}',
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(TEST_IMAGE);
     cleanupContainers.push(containerId);
 
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
     await execContainer(containerId, [
       "bash",
       "-c",
@@ -254,11 +281,8 @@ chmod +x /tmp/code-server/bin/code-server`,
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(TEST_IMAGE);
     cleanupContainers.push(containerId);
-
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
 
     // use_cached + a pre-existing binary skips the real install so the script
     // reaches the auto-install path.
@@ -308,7 +332,7 @@ done
 exit 1`,
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(TEST_IMAGE);
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -354,11 +378,8 @@ JSONEOF
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(TEST_IMAGE);
     cleanupContainers.push(containerId);
-
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
 
     await execContainer(containerId, [
       "bash",
@@ -399,14 +420,8 @@ JSONCEOF`,
       agent_id: "foo",
     });
 
-    const id = await runContainer("ubuntu:latest");
+    const id = await runContainer(TEST_IMAGE);
     cleanupContainers.push(id);
-
-    await execContainer(id, [
-      "bash",
-      "-c",
-      "apt-get update && apt-get install -y curl",
-    ]);
 
     const script = findResourceInstance(state, "coder_script").script;
     const result = await execContainer(id, ["bash", "-c", script]);
@@ -434,5 +449,5 @@ JSONCEOF`,
       "http://localhost:13337/healthz",
     ]);
     expect(health.exitCode).toBe(0);
-  }, 60000);
+  });
 });
