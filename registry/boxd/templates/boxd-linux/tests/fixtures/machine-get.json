@@ -1,0 +1,30 @@
+{
+  "name": "coder-0a1b2c3d4e5f",
+  "id": "11111111-2222-4333-8444-555555555555",
+  "status": "running",
+  "size": "2 vCPU · 8 GiB",
+  "url": "coder-0a1b2c3d4e5f.nyc.boxd.sh",
+  "ssh": "ssh coder-0a1b2c3d4e5f.nyc.boxd",
+  "ssh_disabled": false,
+  "os": "linux",
+  "rdp": null,
+  "public_ip": "203.0.113.7",
+  "domains": "-",
+  "source": "standalone",
+  "created": "2026-11-28T15:34:06Z",
+  "auto_suspend": "off",
+  "auto_hibernate": "off",
+  "idle_ignore_outbound": "off",
+  "bot_protection": "sleep_only",
+  "auto_destroy": "off",
+  "delete_after": "off",
+  "sharing": "shared",
+  "networks": "-",
+  "isolated": "yes",
+  "egress": "unrestricted",
+  "labels": {
+    "coder-workspace-id": "0a1b2c3d-4e5f-4000-8000-000000000001"
+  },
+  "vcpu": 2,
+  "memory_bytes": 8589934592
+}
