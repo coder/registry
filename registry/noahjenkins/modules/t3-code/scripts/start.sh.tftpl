@@ -12,17 +12,13 @@ LAUNCHER_SLUG='${LAUNCHER_SLUG}'
 SERVER_SLUG='${SERVER_SLUG}'
 WORKSPACE_NAME='${WORKSPACE_NAME}'
 OWNER_NAME='${OWNER_NAME}'
-FOLDER=$(printf '%s' '${FOLDER_B64}' | base64 -d)
-T3_HOME=$(printf '%s' '${T3_HOME_B64}' | base64 -d)
-TAILSCALE_HOSTNAME=$(printf '%s' '${TAILSCALE_HOSTNAME_B64}' | base64 -d)
+FOLDER=$(printf '%s' '${base64encode(FOLDER)}' | base64 -d)
+TAILSCALE_HOSTNAME=$(printf '%s' '${base64encode(TAILSCALE_HOSTNAME)}' | base64 -d)
 
-case "$T3_HOME" in
-  "") T3_HOME="$HOME/.t3" ;;
-  \~) T3_HOME="$HOME" ;;
-  \~/*) T3_HOME="$HOME/$${T3_HOME#\~/}" ;;
-esac
-export T3CODE_HOME="$T3_HOME"
-export PATH="$MODULE_DIR/bin:$PATH"
+# Written by the install script: sets T3CODE_HOME and puts the module's bin
+# directory on PATH.
+# shellcheck source=/dev/null
+. "$MODULE_DIR/env.sh"
 
 case "$FOLDER" in
   "") FOLDER="$HOME" ;;

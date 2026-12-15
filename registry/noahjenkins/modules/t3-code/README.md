@@ -78,7 +78,7 @@ module "t3-code" {
 }
 ```
 
-Coder stores parameter values in its database, where template administrators can read them.
+Coder stores parameter values in its database, where template administrators can read them. The module passes the key to the workspace in the `CODER_T3_TAILSCALE_AUTH_KEY` environment variable, so any process in the workspace can read it. To limit what a leaked key can do, create it with a tag and an expiry. Under a policy like the one below, a node with the tag can only receive connections from your devices. When the key expires, enter a new one in the workspace parameter.
 
 Your tailnet policy must let your devices reach the workspace on port 443. Tailscale's default policy allows this between a user's own devices. If your policy restricts traffic, create the auth key with a tag such as `tag:coder-workspace`, and grant your devices access to that tag:
 

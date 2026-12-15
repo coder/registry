@@ -5,15 +5,9 @@ MODULE_DIR="$HOME/.coder-modules/noahjenkins/t3-code"
 PORT='${PORT}'
 TAILSCALE='${TAILSCALE}'
 WORKSPACE_NAME='${WORKSPACE_NAME}'
-T3_HOME=$(printf '%s' '${T3_HOME_B64}' | base64 -d)
 
-case "$T3_HOME" in
-  "") T3_HOME="$HOME/.t3" ;;
-  \~) T3_HOME="$HOME" ;;
-  \~/*) T3_HOME="$HOME/$${T3_HOME#\~/}" ;;
-esac
-export T3CODE_HOME="$T3_HOME"
-export PATH="$MODULE_DIR/bin:$PATH"
+# shellcheck source=/dev/null
+. "$MODULE_DIR/env.sh"
 
 if [ "$TAILSCALE" = true ]; then
   echo "Scan the QR code with the T3 Code mobile app, or open the pairing URL in the T3 Code desktop app."

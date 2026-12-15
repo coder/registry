@@ -147,7 +147,7 @@ const launch = async (
   const rawLocation = await execContainer(id, [
     "bash",
     "-c",
-    "sed -n 's/^[Ll]ocation: //p' /tmp/launch-headers | tr -d '\\r'",
+    "grep -i '^location:' /tmp/launch-headers | cut -d' ' -f2- | tr -d '\\r'",
   ]);
   return { status, location, rawLocation: rawLocation.stdout.trim() };
 };

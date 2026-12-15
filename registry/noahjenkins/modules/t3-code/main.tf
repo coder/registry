@@ -192,43 +192,35 @@ locals {
     ? var.tailscale_hostname
     : lower("${data.coder_workspace.me.name}-${data.coder_workspace_owner.me.name}")
   )
-  t3_home_b64 = base64encode(var.data_dir)
 
   pair_script = templatefile("${path.module}/scripts/pair.sh.tftpl", {
     PORT           = var.port
     TAILSCALE      = tostring(local.tailscale)
     WORKSPACE_NAME = lower(data.coder_workspace.me.name)
-    T3_HOME_B64    = local.t3_home_b64
   })
-  connect_script = templatefile("${path.module}/scripts/connect.sh.tftpl", {
-    T3_HOME_B64 = local.t3_home_b64
-  })
-
   install_script = templatefile("${path.module}/scripts/install.sh.tftpl", {
     INSTALL_T3        = tostring(var.install_t3)
     T3_VERSION        = var.t3_version
-    WEB_APP           = tostring(var.web_app)
     TAILSCALE         = tostring(local.tailscale)
     TAILSCALE_VERSION = var.tailscale_version
     T3_DOWNLOAD_URL   = trimsuffix(var.t3_download_url, "/")
     TS_DOWNLOAD_URL   = trimsuffix(var.tailscale_download_url, "/")
-    T3_HOME_B64       = local.t3_home_b64
-    LAUNCHER_B64      = filebase64("${path.module}/scripts/launcher.py")
-    PAIR_B64          = base64encode(local.pair_script)
-    CONNECT_B64       = base64encode(local.connect_script)
+    T3_HOME           = var.data_dir
+    LAUNCHER_SCRIPT   = file("${path.module}/scripts/launcher.py")
+    PAIR_SCRIPT       = local.pair_script
+    CONNECT_SCRIPT    = file("${path.module}/scripts/connect.sh")
   })
   start_script = templatefile("${path.module}/scripts/start.sh.tftpl", {
-    PORT                   = var.port
-    LAUNCHER_PORT          = var.launcher_port
-    WEB_APP                = tostring(var.web_app)
-    TAILSCALE              = tostring(local.tailscale)
-    LAUNCHER_SLUG          = var.slug
-    SERVER_SLUG            = local.server_slug
-    WORKSPACE_NAME         = lower(data.coder_workspace.me.name)
-    OWNER_NAME             = lower(data.coder_workspace_owner.me.name)
-    FOLDER_B64             = base64encode(var.folder)
-    T3_HOME_B64            = local.t3_home_b64
-    TAILSCALE_HOSTNAME_B64 = base64encode(local.tailscale_hostname)
+    PORT               = var.port
+    LAUNCHER_PORT      = var.launcher_port
+    WEB_APP            = tostring(var.web_app)
+    TAILSCALE          = tostring(local.tailscale)
+    LAUNCHER_SLUG      = var.slug
+    SERVER_SLUG        = local.server_slug
+    WORKSPACE_NAME     = lower(data.coder_workspace.me.name)
+    OWNER_NAME         = lower(data.coder_workspace_owner.me.name)
+    FOLDER             = var.folder
+    TAILSCALE_HOSTNAME = local.tailscale_hostname
   })
 }
 

@@ -4,12 +4,11 @@ set -euo pipefail
 MODULE_DIR="$HOME/.coder-modules/noahjenkins/t3-code"
 INSTALL_T3='${INSTALL_T3}'
 T3_VERSION='${T3_VERSION}'
-WEB_APP='${WEB_APP}'
 TAILSCALE='${TAILSCALE}'
 TAILSCALE_VERSION='${TAILSCALE_VERSION}'
 T3_DOWNLOAD_URL='${T3_DOWNLOAD_URL}'
 TS_DOWNLOAD_URL='${TS_DOWNLOAD_URL}'
-T3_HOME=$(printf '%s' '${T3_HOME_B64}' | base64 -d)
+T3_HOME=$(printf '%s' '${base64encode(T3_HOME)}' | base64 -d)
 
 case "$T3_HOME" in
   "") T3_HOME="$HOME/.t3" ;;
@@ -39,11 +38,12 @@ sha256() {
   fi
 }
 
-case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64 | Linux-amd64) T3_PLATFORM=linux-x64 TAILSCALE_ARCH=amd64 ;;
-  Linux-aarch64 | Linux-arm64) T3_PLATFORM=linux-arm64 TAILSCALE_ARCH=arm64 ;;
+platform="$(uname -s) $(uname -m)"
+case "$platform" in
+  "Linux x86_64" | "Linux amd64") T3_PLATFORM=linux-x64 TAILSCALE_ARCH=amd64 ;;
+  "Linux aarch64" | "Linux arm64") T3_PLATFORM=linux-arm64 TAILSCALE_ARCH=arm64 ;;
   *)
-    echo "T3 Code has no build for $(uname -s) $(uname -m). Supported: Linux x86_64 and arm64." >&2
+    echo "T3 Code has no build for $platform. Supported: Linux x86_64 and arm64." >&2
     exit 1
     ;;
 esac
@@ -137,8 +137,9 @@ if [ "$TAILSCALE" = true ]; then
     tar -xzf "$ts_staging/$ts_archive" -C "$ts_dir" --strip-components=1
     rm -rf "$ts_staging"
   fi
-  # T3 Code runs `tailscale` from PATH. The wrapper points it at the
-  # module's rootless tailscaled.
+  # T3 Code runs `tailscale` from PATH and cannot pass it a socket, and the
+  # tailscale CLI reads no socket environment variable. The wrapper points
+  # it at the module's rootless tailscaled.
   cat > "$MODULE_DIR/bin/tailscale" << EOF
 #!/usr/bin/env bash
 exec "$ts_dir/tailscale" --socket="$MODULE_DIR/tailscale/tailscaled.sock" "\$@"
@@ -147,11 +148,14 @@ EOF
   ln -sfn "$ts_dir/tailscaled" "$MODULE_DIR/bin/tailscaled"
 fi
 
-printf '%s' '${LAUNCHER_B64}' | base64 -d > "$MODULE_DIR/scripts/launcher.py"
-printf '%s' '${PAIR_B64}' | base64 -d > "$MODULE_DIR/scripts/pair.sh"
-printf '%s' '${CONNECT_B64}' | base64 -d > "$MODULE_DIR/scripts/connect.sh"
+printf '%s' '${base64encode(LAUNCHER_SCRIPT)}' | base64 -d > "$MODULE_DIR/scripts/launcher.py"
+printf '%s' '${base64encode(PAIR_SCRIPT)}' | base64 -d > "$MODULE_DIR/scripts/pair.sh"
+printf '%s' '${base64encode(CONNECT_SCRIPT)}' | base64 -d > "$MODULE_DIR/scripts/connect.sh"
 chmod +x "$MODULE_DIR/scripts/launcher.py" "$MODULE_DIR/scripts/pair.sh" "$MODULE_DIR/scripts/connect.sh"
 
-if [ "$WEB_APP" = true ] && ! command -v python3 > /dev/null 2>&1; then
-  echo "Warning: python3 is not installed, so the T3 Code dashboard app cannot sign you in. Install python3 in the workspace image." >&2
-fi
+# The start, pair, and T3 Connect scripts source this file, so the data
+# directory and PATH are resolved in one place.
+{
+  printf 'export T3CODE_HOME=%q\n' "$T3_HOME"
+  printf 'export PATH=%q:"$PATH"\n' "$MODULE_DIR/bin"
+} > "$MODULE_DIR/env.sh"
