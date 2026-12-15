@@ -1,26 +1,13 @@
+import { describe, expect, it, beforeAll, afterEach } from "bun:test";
 import {
-  describe,
-  expect,
-  it,
-  beforeAll,
-  afterEach,
-  setDefaultTimeout,
-} from "bun:test";
-import {
-  buildUbuntuImage,
   runTerraformApply,
   runTerraformInit,
   runContainer,
   execContainer,
   removeContainer,
   findResourceInstance,
+  withJq,
 } from "~test";
-
-// Set timeout to 2 minutes for tests that install packages
-setDefaultTimeout(2 * 60 * 1000);
-
-// Tests that need jq use this image, built once in beforeAll.
-let jqImage: string;
 
 // Mock vscode-web CLI that records every `--install-extension <id>` call as
 // "INSTALLED:<id>" on stdout so tests can assert which extensions the script
@@ -81,15 +68,9 @@ afterEach(async () => {
 });
 
 describe("vscode-web", async () => {
-  beforeAll(
-    async () => {
-      [, jqImage] = await Promise.all([
-        runTerraformInit(import.meta.dir),
-        buildUbuntuImage(["jq"]),
-      ]);
-    },
-    5 * 60 * 1000,
-  );
+  beforeAll(async () => {
+    await runTerraformInit(import.meta.dir);
+  });
 
   it("accept_license should be set to true", async () => {
     try {
@@ -186,7 +167,7 @@ chmod +x /tmp/vscode-web/bin/code-server`,
       settings: '{"new.setting": "new_value"}',
     });
 
-    const containerId = await runContainer(jqImage);
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
     // Create mock code-server CLI
@@ -346,7 +327,7 @@ chmod +x /tmp/vscode-web/bin/code-server`,
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer(jqImage);
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -387,7 +368,7 @@ JSONCEOF`,
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer(jqImage);
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -433,7 +414,7 @@ JSONCEOF`,
       workspace: "/root/team.code-workspace",
     });
 
-    const containerId = await runContainer(jqImage);
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -527,7 +508,7 @@ chmod +x /tmp/vscode-web/bin/code-server`,
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer(jqImage);
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
     // Pre-bake the cached server; the download is skipped, so no curl/tar stub

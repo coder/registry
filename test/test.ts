@@ -52,20 +52,16 @@ export const runContainer = async (
 };
 
 /**
- * Builds an ubuntu:22.04 image with the given apt packages and returns its tag.
- * Call it once in beforeAll and pass the tag to runContainer, instead of
- * running apt-get in every test: a slow Ubuntu mirror can hang one install
- * past the test timeout. The build retries and times out apt requests, and
- * Docker caches the result, so later calls with the same packages are instant.
+ * Builds `image` with jq on PATH and returns the tag. The binary is copied
+ * from the official static jq image instead of installed with apt-get: inside
+ * a test, a slow Ubuntu mirror stalled the install past the timeout. Docker
+ * caches the build, so repeat calls take well under a second.
  */
-export const buildUbuntuImage = async (packages: string[]): Promise<string> => {
-  const sorted = [...packages].sort();
-  const tag = `registry-test/ubuntu-22.04:${sorted.join("-")}`;
-  const apt = "apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30";
-  const dockerfile = [
-    "FROM ubuntu:22.04",
-    `RUN ${apt} update -qq && ${apt} install -y -qq --no-install-recommends ${sorted.join(" ")} && rm -rf /var/lib/apt/lists/*`,
-  ].join("\n");
+export const withJq = async (image: string): Promise<string> => {
+  const tag = `registry-test/jq:${image.replace(/[/:]/g, "-")}`;
+  const dockerfile = `FROM ${image}
+COPY --from=ghcr.io/jqlang/jq:1.8.2 /jq /usr/local/bin/jq
+`;
   const proc = spawn(["docker", "build", "-q", "-t", tag, "-"], {
     stdin: new Blob([dockerfile]),
     stdout: "pipe",

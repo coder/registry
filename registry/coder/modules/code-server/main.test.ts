@@ -7,7 +7,6 @@ import {
   setDefaultTimeout,
 } from "bun:test";
 import {
-  buildUbuntuImage,
   execContainer,
   findResourceInstance,
   removeContainer,
@@ -15,6 +14,7 @@ import {
   runTerraformApply,
   runTerraformInit,
   testRequiredVariables,
+  withJq,
 } from "~test";
 
 setDefaultTimeout(2 * 60 * 1000);
@@ -52,9 +52,6 @@ const JSONC_EXTENSIONS_JSON = `{
   ]
 }`;
 
-// Tests that need jq or curl use this image, built once in beforeAll.
-let testImage: string;
-
 let cleanupContainers: string[] = [];
 
 afterEach(async () => {
@@ -69,16 +66,9 @@ afterEach(async () => {
 });
 
 describe("code-server", async () => {
-  beforeAll(
-    async () => {
-      const [, image] = await Promise.all([
-        runTerraformInit(import.meta.dir),
-        buildUbuntuImage(["ca-certificates", "curl", "jq"]),
-      ]);
-      testImage = image;
-    },
-    5 * 60 * 1000,
-  );
+  beforeAll(async () => {
+    await runTerraformInit(import.meta.dir);
+  });
 
   testRequiredVariables(import.meta.dir, {
     agent_id: "foo",
@@ -157,7 +147,7 @@ chmod +x /tmp/code-server/bin/code-server`,
       settings: '{"new.setting": "new_value"}',
     });
 
-    const containerId = await runContainer(testImage);
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -209,7 +199,7 @@ chmod +x /tmp/code-server/bin/code-server`,
       machine_settings: '{"template.setting": "template_value"}',
     });
 
-    const containerId = await runContainer(testImage);
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -261,7 +251,7 @@ chmod +x /tmp/code-server/bin/code-server`,
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer(testImage);
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
     // use_cached + a pre-existing binary skips the real install so the script
@@ -358,7 +348,7 @@ JSONEOF
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer(testImage);
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -400,7 +390,8 @@ JSONCEOF`,
       agent_id: "foo",
     });
 
-    const id = await runContainer(testImage);
+    // ubuntu:22.04 plus curl and CA certificates, for the real download.
+    const id = await runContainer("buildpack-deps:jammy-curl");
     cleanupContainers.push(id);
 
     const script = findResourceInstance(state, "coder_script").script;
