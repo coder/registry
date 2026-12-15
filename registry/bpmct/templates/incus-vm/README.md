@@ -95,7 +95,7 @@ Run these commands on the Incus host, from this template directory. Replace `def
 
 ### Use a Windows workspace
 
-Select the Windows Server 2022 image, 4 CPUs or more, and 8 GB of memory or more. The disk is 60 GB or larger, and `C:` grows to fill it. The agent connects approximately 6 minutes after the first start and in less than 1 minute after later starts.
+Select the Windows Server 2022 image. The image is for amd64 hosts only, so the option shows only when `arch` is `amd64`. Windows uses at least 4 CPUs, 8 GB of memory, and a 60 GB disk, even if you select less, and `C:` grows to fill the disk. The agent connects approximately 6 minutes after the first start and in less than 1 minute after later starts.
 
 Open the Web RDP app, or use `coder ssh`.
 
@@ -104,7 +104,7 @@ Open the Web RDP app, or use `coder ssh`.
 Each workspace gets a random `Administrator` password. The windows-rdp module sets it at each start, and the workspace page shows it in the resource metadata.
 
 > [!WARNING]
-> The golden image uses the public password `coderRDP!` until the agent sets the workspace password at the first start. Do not expose port 3389 of the VMs, and use an Incus network that blocks traffic between workspaces.
+> The golden image uses the public password `coderRDP!` until the agent sets the workspace password at the first start. The Web RDP gateway on port 7171 needs no login and serves the password. At each start, the template adds a Windows Firewall rule that blocks ports 3389 and 7171 from the network, but the ports are open until that rule is in place. Do not expose the VMs, and use an Incus network that blocks traffic between workspaces.
 
 > [!NOTE]
 > The golden image does not use Sysprep. All workspaces have the same hostname and machine SID. Do not join them to a domain. The evaluation ISO gives a license for 180 days.

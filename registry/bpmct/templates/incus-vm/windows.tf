@@ -28,6 +28,23 @@ module "windows_rdp" {
   admin_password = random_password.windows_admin[0].result
 }
 
+# The windows-rdp gateway on port 7171 has no login and serves the
+# Administrator password, and RDP listens on 3389. Block both from the network.
+# Windows Firewall does not filter loopback, and Web RDP and port forwarding
+# reach both ports through localhost. The rule persists across reboots.
+resource "coder_script" "windows_firewall" {
+  count        = data.coder_workspace.me.start_count == 1 && local.is_windows ? 1 : 0
+  agent_id     = coder_agent.main[0].id
+  display_name = "Block remote RDP access"
+  icon         = "/icon/windows.svg"
+  run_on_start = true
+  script       = <<-EOT
+    $name = 'Coder: block remote RDP and gateway'
+    Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    New-NetFirewallRule -DisplayName $name -Direction Inbound -Action Block -Protocol TCP -LocalPort 3389,7171 | Out-Null
+  EOT
+}
+
 # The instance depends on this resource, so Terraform destroys the instance
 # first and the volume is free to delete.
 resource "null_resource" "windows_seed_volume" {

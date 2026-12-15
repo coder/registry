@@ -68,17 +68,21 @@ data "coder_parameter" "image" {
     icon  = "/icon/debian.svg"
   }
 
-  option {
-    name  = "Windows Server 2022"
-    value = "windows"
-    icon  = "/icon/windows.svg"
+  # The Windows golden image is amd64 only.
+  dynamic "option" {
+    for_each = var.arch == "amd64" ? [1] : []
+    content {
+      name  = "Windows Server 2022"
+      value = "windows"
+      icon  = "/icon/windows.svg"
+    }
   }
 }
 
 data "coder_parameter" "cpu" {
   name         = "cpu"
   display_name = "CPU"
-  description  = "Number of vCPUs."
+  description  = "Number of vCPUs. Windows uses at least 4."
   type         = "number"
   default      = 2
   icon         = "https://raw.githubusercontent.com/matifali/logos/main/cpu-3.svg"
@@ -93,6 +97,7 @@ data "coder_parameter" "cpu" {
 data "coder_parameter" "memory" {
   name         = "memory"
   display_name = "Memory (GB)"
+  description  = "Windows uses at least 8 GB."
   type         = "number"
   default      = 4
   icon         = "/icon/memory.svg"
@@ -107,6 +112,7 @@ data "coder_parameter" "memory" {
 data "coder_parameter" "disk" {
   name         = "disk"
   display_name = "Disk (GB)"
+  description  = "Windows uses at least 60 GB."
   type         = "number"
   default      = 30
   icon         = "/icon/database.svg"
@@ -122,7 +128,9 @@ resource "coder_agent" "main" {
   count = data.coder_workspace.me.start_count
   arch  = var.arch
   os    = local.is_windows ? "windows" : "linux"
-  dir   = local.is_windows ? "C:/coder" : null
+  # C:/coder holds the agent and its bootstrap script, so start sessions in
+  # the Administrator profile instead.
+  dir = local.is_windows ? "C:/Users/Administrator" : null
 
   # Windows boots, then downloads the agent binary.
   connection_timeout = local.is_windows ? 600 : 120
@@ -159,6 +167,11 @@ module "code-server" {
   agent_id = coder_agent.main[0].id
 }
 
+moved {
+  from = incus_image.image
+  to   = incus_image.image[0]
+}
+
 resource "incus_image" "image" {
   count = local.is_windows ? 0 : 1
   source_image = {
@@ -181,8 +194,8 @@ resource "incus_instance" "dev" {
 
   config = merge(
     {
-      "limits.cpu"             = tostring(data.coder_parameter.cpu.value)
-      "limits.memory"          = "${data.coder_parameter.memory.value}GiB"
+      "limits.cpu"             = tostring(local.cpu)
+      "limits.memory"          = "${local.memory}GiB"
       "security.secureboot"    = false
       "boot.autostart"         = data.coder_workspace.me.start_count == 1
       "user.coder-agent-token" = local.agent_token
@@ -317,11 +330,11 @@ resource "coder_metadata" "info" {
   }
   item {
     key   = "cpu"
-    value = tostring(data.coder_parameter.cpu.value)
+    value = tostring(local.cpu)
   }
   item {
     key   = "memory"
-    value = "${data.coder_parameter.memory.value} GiB"
+    value = "${local.memory} GiB"
   }
   item {
     key   = "disk"
@@ -342,7 +355,10 @@ locals {
   instance_name  = "coder-${lower(data.coder_workspace_owner.me.name)}-${lower(data.coder_workspace.me.name)}"
   seed_volume    = "coder-init-${local.instance_name}"
   is_windows     = data.coder_parameter.image.value == "windows"
-  # The Windows golden image has a 60 GiB partition. Incus cannot shrink a root disk.
+  # Windows needs more to boot within the agent timeout. The golden image has
+  # a 60 GiB partition, and Incus cannot shrink a root disk.
+  cpu               = local.is_windows ? max(data.coder_parameter.cpu.value, 4) : data.coder_parameter.cpu.value
+  memory            = local.is_windows ? max(data.coder_parameter.memory.value, 8) : data.coder_parameter.memory.value
   disk_size         = local.is_windows ? max(data.coder_parameter.disk.value, 60) : data.coder_parameter.disk.value
   agent_token       = data.coder_workspace.me.start_count == 1 ? coder_agent.main[0].token : ""
   agent_init_script = data.coder_workspace.me.start_count == 1 ? coder_agent.main[0].init_script : ""
