@@ -4,7 +4,8 @@
 // A PR is waiting on its author when the latest comment or review from someone
 // other than the author is newer than the author's latest comment, review, or
 // push. Only feedback from users with triage access or higher counts, so
-// drive-by comments cannot start the clock. Bots and slash commands such as
+// drive-by comments cannot start the clock. Bots, automation accounts such as
+// coder-workflows, and slash commands such as
 // /scorecard are ignored, and an approval does not count as waiting on the
 // author.
 //
@@ -31,8 +32,15 @@
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Automation that posts as a regular user account. Its comments are not
+// feedback the author has to answer.
+const AUTOMATION_USERS = new Set(["coder-workflows"]);
+
 const isBot = (user) =>
-  !user || user.type === "Bot" || user.login.endsWith("[bot]");
+  !user ||
+  user.type === "Bot" ||
+  user.login.endsWith("[bot]") ||
+  AUTOMATION_USERS.has(user.login.toLowerCase());
 
 const toTime = (value) => (value ? Date.parse(value) : 0);
 
