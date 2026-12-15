@@ -106,9 +106,9 @@ resource "coder_script" "git_user_config" {
     set -o errexit
     set -o pipefail
 
-    git config --global user.name "${local.git_user_name}"
+    git config --global user.name "$(echo -n '${base64encode(local.git_user_name)}' | base64 -d)"
 %{if data.coder_workspace_owner.me.email != ""~}
-    git config --global user.email "${local.git_user_email}"
+    git config --global user.email "$(echo -n '${base64encode(local.git_user_email)}' | base64 -d)"
 %{endif~}
   EOT
 }
