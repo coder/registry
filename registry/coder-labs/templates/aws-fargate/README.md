@@ -54,6 +54,18 @@ kubectl create namespace coder-ws
 
 You don't need to install the EFS CSI driver for Fargate. Fargate Pods mount EFS automatically, but only with static provisioning, which is why the template creates each PersistentVolume itself instead of using dynamic provisioning.
 
+**StorageClass**: A StorageClass named `efs-static` (or set `efs_storage_class_name`). The template uses it only to match each workspace's PersistentVolume to its claim.
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: efs-static
+provisioner: efs.csi.aws.com
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+```
+
 #### Isolate workspaces on EFS
 
 All workspaces share one file system. Each workspace mounts it through its own access point, but the access point alone does not keep workspaces apart. Every workspace Pod can reach the mount targets over NFS. Without a file system policy, EFS lets any client that reaches a mount target mount the file system root. A workspace user can do that with a userspace NFS client, with no root and no privileged container, and then read or change the home directory of every other workspace.
@@ -97,25 +109,13 @@ Attach a file system policy that denies any mount that does not go through an ac
 
 ```bash
 aws efs put-file-system-policy \
-  --file-system-id \
-  file://efs-policy.json < file-system-id > --policy
+  --policy file://efs-policy.json \
+  --file-system-id <file-system-id>
 ```
 
 With this policy, a mount of the file system root fails, and each workspace sees only its own directory as UID and GID `1000`. No statement grants `ClientRootAccess`, so no client gets root on the file system.
 
 The policy does not tie an access point to one workspace. A user who learns the ID of another workspace's access point can still mount it. Workspace users can't list access points unless you give their workspaces AWS credentials with `elasticfilesystem:DescribeAccessPoints`, so don't. For stronger isolation, give each team its own file system, or use [security groups for Pods](https://docs.aws.amazon.com/eks/latest/userguide/security-groups-for-pods.html) to limit which Pods can reach the mount targets.
-
-**StorageClass**: A StorageClass named `efs-static` (or set `efs_storage_class_name`). The template uses it only to match each workspace's PersistentVolume to its claim.
-
-```yaml
-apiVersion: storage.k8s.io/v1
-kind: StorageClass
-metadata:
-  name: efs-static
-provisioner: efs.csi.aws.com
-reclaimPolicy: Retain
-volumeBindingMode: Immediate
-```
 
 ### Provisioner permissions
 
