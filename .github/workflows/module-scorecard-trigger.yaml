@@ -1,0 +1,25 @@
+# Starts "Module Scorecard Check" (module-scorecard-check.yaml) on PR events
+# that touch a module. It has no permissions, checks out nothing, and runs no
+# code from the PR: GitHub blocks pull_request_target in public repositories
+# by default, so the scoring happens in module-scorecard-check.yaml's
+# workflow_run job, from main, where the coder-integrations environment and
+# its DOGFOOD_GATEWAY_TOKEN are available.
+#
+# This run is the only check from the scorecard that shows on the PR, and it
+# passes as soon as it starts. The score itself arrives as a PR comment.
+
+name: Module Scorecard Check trigger
+
+on:
+  pull_request:
+    paths:
+      - "registry/*/modules/**"
+
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the scorecard check
+        run: echo "Module Scorecard Check runs next, from main."

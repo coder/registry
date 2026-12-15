@@ -7,10 +7,24 @@
 # GitHub and only writes the PR comment.
 #
 # Two triggers:
-#   - pull_request_target: runs automatically for same-repo PRs. It runs
-#     this workflow file from main, so a PR branch can't edit the workflow
-#     to read DOGFOOD_GATEWAY_TOKEN. Fork PRs are skipped and need a
+#   - workflow_run: PR events that touch a module start "Module Scorecard
+#     Check trigger" (module-scorecard-trigger.yaml), which has no
+#     permissions and runs nothing from the PR. When it finishes, this runs
+#     from main, so it can use environment coder-integrations (main only)
+#     and a PR branch can't edit the workflow to read DOGFOOD_GATEWAY_TOKEN.
+#     GitHub blocks pull_request_target in public repositories by default,
+#     so this uses workflow_run instead, like stale.yaml. Only same-repo
+#     PRs are scored automatically; fork PRs are skipped and need a
 #     maintainer dispatch.
+#
+#     The trigger run is only a lookup key. A PR can add a workflow with the
+#     trigger's name, so nothing from the trigger run is trusted except its
+#     head commit SHA. The PR number and head repository come from the
+#     GitHub API, and the run skips unless exactly one open PR from a branch
+#     in this repository has that commit as its current head.
+#
+#     The run belongs to main, not the PR, so it does not appear in the
+#     PR's checks. The result is the PR comment, which links to the run.
 #   - workflow_dispatch: a maintainer with write access runs the check on
 #     demand for any PR (including fork PRs), passing the PR number and
 #     the reviewed head commit SHA. The run fails if the PR head no longer
@@ -22,12 +36,12 @@
 # scored. Only registry/coder modules have discussion baselines; community
 # modules always report a fresh advisory score.
 #
-# Both paths execute only trusted code: the checkout is the base
-# repository, and PR content is fetched separately and materialized ONLY
-# under registry/, where the scoring script reads it as
-# inert text for the LLM prompt. Nothing from the PR head is executed.
-# Symbolic links in the PR's registry/ tree are rejected, and the scoring
-# script reads only regular files inside each module directory.
+# Both paths execute only trusted code: the checkout is main, and PR
+# content is fetched separately and materialized ONLY under registry/,
+# where the scoring script reads it as inert text for the LLM prompt.
+# Nothing from the PR head is executed. Symbolic links in the PR's
+# registry/ tree are rejected, and the scoring script reads only regular
+# files inside each module directory.
 #
 # Required secrets, in environment coder-integrations (main only):
 #   DOGFOOD_GATEWAY_TOKEN  dogfood.cdr.dev token, used as the API key for the
@@ -40,11 +54,11 @@
 name: Module Scorecard Check
 
 on:
-  # Safe because nothing from the PR is executed (see above), and the
-  # checkout is main, not the PR head.
-  pull_request_target: # zizmor: ignore[dangerous-triggers]
-    paths:
-      - "registry/*/modules/**"
+  # Safe because nothing from the PR is executed (see above), the checkout
+  # is main, not the PR head, and the trigger run is only a lookup key.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: ["Module Scorecard Check trigger"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -62,15 +76,21 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: module-scorecard-check-${{ github.event.pull_request.number || inputs.pr_number }}
+  # One run per PR. GitHub leaves workflow_run.pull_requests empty for fork
+  # PRs, which are skipped below anyway, so those fall back to the commit.
+  group: module-scorecard-check-${{ github.event.workflow_run.pull_requests[0].number || inputs.pr_number || github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 
 jobs:
   check:
     name: Compare module scores against main
+    # Fork PRs are skipped here so no runner or environment is used for
+    # them; the lookup step below checks the head repository again from the
+    # API before anything is scored.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     environment: coder-integrations
     timeout-minutes: 30
@@ -84,9 +104,9 @@ jobs:
 
       - name: Checkout trusted base
         # For workflow_dispatch this is the selected branch; for
-        # pull_request_target it is main. Either way the .github/scorecard
-        # scripts executed below come from the base repository, never from
-        # the PR.
+        # workflow_run GitHub sets github.sha to the default branch, so it
+        # is main. Either way the .github/scorecard scripts executed below
+        # come from the base repository, never from the PR.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -99,32 +119,59 @@ jobs:
       - name: Determine changed modules
         id: changed
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
-          EXPECTED_HEAD_SHA: ${{ inputs.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          TRIGGER_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          DISPATCH_PR_NUMBER: ${{ inputs.pr_number }}
+          DISPATCH_HEAD_SHA: ${{ inputs.head_sha }}
         # Fetch GitHub's test merge commit (PR head merged into current
         # main) so FETCH_HEAD^1 is the exact main tip this PR is applied
         # to and the diff is precisely what the PR changes. Diffing against
-        # github.event.pull_request.base.sha is wrong: that SHA is the base
-        # tip from when the PR was opened, so on stale PRs it picks up every
-        # module merged to main since the PR branched and scores unrelated
+        # the PR's base SHA is wrong: that SHA is the base tip from when
+        # the PR was opened, so on stale PRs it picks up every module
+        # merged to main since the PR branched and scores unrelated
         # modules (REG-74).
         run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_run" ]]; then
+            # The trigger run is only a lookup key. The PR number and head
+            # repository come from the API, and the PR must still be at the
+            # commit that was pushed. A newer push gets its own trigger run.
+            if [[ ! "${TRIGGER_HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Trigger run head is not a full commit SHA: ${TRIGGER_HEAD_SHA}"
+              exit 1
+            fi
+            EXPECTED_HEAD_SHA="${TRIGGER_HEAD_SHA}"
+            PR_NUMBERS=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${EXPECTED_HEAD_SHA}/pulls" --paginate \
+              | jq -r --arg sha "${EXPECTED_HEAD_SHA}" --arg repo "${GITHUB_REPOSITORY}" \
+                '.[] | select(.state == "open" and .head.sha == $sha and .head.repo.full_name == $repo and .base.repo.full_name == $repo) | .number')
+            if [[ -z "${PR_NUMBERS}" ]]; then
+              echo "::notice::No open pull request from this repository has head ${EXPECTED_HEAD_SHA}; nothing to score."
+              echo "modules=" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            if [[ $(wc -l <<< "${PR_NUMBERS}") -ne 1 ]]; then
+              echo "::error::Commit ${EXPECTED_HEAD_SHA} is the head of more than one open pull request: $(paste -sd, - <<< "${PR_NUMBERS}"). Use workflow_dispatch to score one."
+              exit 1
+            fi
+            PR_NUMBER="${PR_NUMBERS}"
+          else
+            PR_NUMBER="${DISPATCH_PR_NUMBER}"
+            EXPECTED_HEAD_SHA="${DISPATCH_HEAD_SHA}"
+            if [[ ! "${EXPECTED_HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::head_sha must be a full 40-character commit SHA."
+              exit 1
+            fi
+          fi
           if [[ ! "${PR_NUMBER}" =~ ^[0-9]+$ ]]; then
             echo "::error::Invalid pull request number: ${PR_NUMBER}"
             exit 1
           fi
           git fetch --depth=2 origin "refs/pull/${PR_NUMBER}/merge"
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            if [[ ! "${EXPECTED_HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::head_sha must be a full 40-character commit SHA."
-              exit 1
-            fi
-            # The second parent of the test merge commit is the PR head.
-            ACTUAL_HEAD_SHA=$(git rev-parse FETCH_HEAD^2)
-            if [[ "${ACTUAL_HEAD_SHA}" != "${EXPECTED_HEAD_SHA}" ]]; then
-              echo "::error::PR #${PR_NUMBER} head is ${ACTUAL_HEAD_SHA}, expected ${EXPECTED_HEAD_SHA}. Review the latest changes and rerun."
-              exit 1
-            fi
+          # The second parent of the test merge commit is the PR head. Both
+          # paths score only the commit they were given.
+          ACTUAL_HEAD_SHA=$(git rev-parse FETCH_HEAD^2)
+          if [[ "${ACTUAL_HEAD_SHA}" != "${EXPECTED_HEAD_SHA}" ]]; then
+            echo "::error::PR #${PR_NUMBER} head is ${ACTUAL_HEAD_SHA}, expected ${EXPECTED_HEAD_SHA}. Review the latest changes and rerun."
+            exit 1
           fi
           # Module content is read as data only, so links that could point
           # outside the checkout are not allowed.
@@ -167,6 +214,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.changed.outputs.pr }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # No report means every changed module was skipped (for example,
           # internal building blocks); leave no comment in that case.
@@ -174,6 +222,8 @@ jobs:
             echo "No scorecard report generated; skipping comment."
             exit 0
           fi
+          # This run is not in the PR's checks, so link it from the comment.
+          printf '\n<sub>[Workflow run](%s)</sub>\n' "${RUN_URL}" >> /tmp/scorecard-report.md
           MARKER="<!-- module-scorecard-pr -->"
           COMMENT_ID=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate --jq ".[] | select(.body | contains(\"${MARKER}\")) | .id" | head -1)
           if [[ -n "${COMMENT_ID}" ]]; then
