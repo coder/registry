@@ -4,7 +4,8 @@
 // A PR is waiting on its author when the latest comment or review from someone
 // other than the author is newer than the author's latest comment, review, or
 // push. Only feedback from users with triage access or higher counts, so
-// drive-by comments cannot start the clock. Bots and slash commands such as
+// drive-by comments cannot start the clock. Bots, automation accounts such as
+// coder-workflows, and slash commands such as
 // /scorecard are ignored, and an approval does not count as waiting on the
 // author.
 //
@@ -25,14 +26,22 @@
 // - Still stale DAYS_BEFORE_CLOSE days after that: comment and close.
 // - The author comments, reviews, or pushes: remove stale.
 //
-// Bot PRs are skipped. Set PR_NUMBER to check one PR, or leave it empty to
+// Bot PRs are skipped. Set PR_NUMBER to check one PR, or PR_HEAD_SHA to check
+// the open PR whose head is that commit, or leave both empty to
 // check all open PRs, oldest first. At most OPERATIONS_PER_RUN label, comment,
 // or close actions are taken per run. Set DRY_RUN=true to only log actions.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Automation that posts as a regular user account. Its comments are not
+// feedback the author has to answer.
+const AUTOMATION_USERS = new Set(["coder-workflows"]);
+
 const isBot = (user) =>
-  !user || user.type === "Bot" || user.login.endsWith("[bot]");
+  !user ||
+  user.type === "Bot" ||
+  user.login.endsWith("[bot]") ||
+  AUTOMATION_USERS.has(user.login.toLowerCase());
 
 const toTime = (value) => (value ? Date.parse(value) : 0);
 
@@ -224,6 +233,7 @@ module.exports = async ({ github, context, core }) => {
   const daysBeforeClose = Number(process.env.DAYS_BEFORE_CLOSE || 3);
   const operationsPerRun = Number(process.env.OPERATIONS_PER_RUN || 60);
   const prNumber = Number(process.env.PR_NUMBER || 0);
+  const prHeadSha = process.env.PR_HEAD_SHA || "";
   const dryRun = process.env.DRY_RUN === "true";
   const now = Date.now();
   let operations = 0;
@@ -266,6 +276,11 @@ module.exports = async ({ github, context, core }) => {
       direction: "asc",
       per_page: 100,
     });
+    // A workflow_run event names the PR's head commit, not the PR: GitHub
+    // leaves its pull_requests list empty for fork PRs.
+    if (prHeadSha) {
+      prs = prs.filter((pr) => pr.head.sha === prHeadSha);
+    }
   }
   core.info(`Checking ${prs.length} open PRs`);
 
