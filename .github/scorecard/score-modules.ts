@@ -6,8 +6,7 @@
  * Env (required):
  *   SCORECARD_CODER_TOKEN     Coder token on dogfood.cdr.dev. The AI Gateway
  *                             routes the call to the provider named in
- *                             SCORECARD_PROVIDER. Reads ANTHROPIC_API_KEY as a
- *                             fallback, so an older workflow still works.
+ *                             SCORECARD_PROVIDER.
  *   GITHUB_DISCUSSIONS_TOKEN  GitHub PAT with Discussions read/write
  *
  * Env (optional):
@@ -59,8 +58,7 @@ const SCORECARD_MODEL = process.env.SCORECARD_MODEL ?? "claude-haiku-5-5";
 // /api/v2/ai-gateway/<name>/v1, and the gateway records the call against the
 // caller's Coder account either way.
 const SCORECARD_PROVIDER = process.env.SCORECARD_PROVIDER ?? "anthropic";
-const SCORECARD_TOKEN =
-  process.env.SCORECARD_CODER_TOKEN ?? process.env.ANTHROPIC_API_KEY;
+const SCORECARD_TOKEN = process.env.SCORECARD_CODER_TOKEN;
 const SCORECARD_BASE_URL = `https://dogfood.cdr.dev/api/v2/ai-gateway/${SCORECARD_PROVIDER}/v1`;
 // Adaptive thinking decides how much to think, and effort sets how deep.
 const SCORECARD_EFFORT = process.env.SCORECARD_EFFORT ?? "high";
