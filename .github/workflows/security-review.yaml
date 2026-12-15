@@ -15,8 +15,9 @@
 #
 # Required repository secrets:
 #   DOGFOOD_GATEWAY_TOKEN  dogfood.cdr.dev token for the coder-integrations
-#                          service account, used as the API key for the AI
-#                          Gateway.
+#                          service account, scoped to user:read_personal so it
+#                          can only call the AI Gateway. A step checks this.
+#                          It is the API key for the AI Gateway.
 
 name: Security Review
 
@@ -65,6 +66,19 @@ jobs:
       - name: Remove agent config from the PR checkout
         run: |
           find . -path ./.base -prune -o \( -name .claude -o -name 'CLAUDE*.md' -o -name .mcp.json \) -print0 | xargs -0 rm -rf
+
+      # The token must only reach the AI Gateway (scope user:read_personal).
+      # A full-access token can list its own API keys; a scoped one gets 404.
+      - name: Check the gateway token's scope
+        env:
+          DOGFOOD_GATEWAY_TOKEN: ${{ secrets.DOGFOOD_GATEWAY_TOKEN }}
+        run: |
+          code=$(curl -sS -m 10 -o /dev/null -w "%{http_code}" -H "Coder-Session-Token: $DOGFOOD_GATEWAY_TOKEN" https://dogfood.cdr.dev/api/v2/users/me/keys/tokens)
+          echo "Listing API keys with the gateway token returned $code."
+          if [[ "$code" == 200 ]]; then
+            echo "::error::DOGFOOD_GATEWAY_TOKEN can do more than call the AI Gateway. Replace it with a token scoped to user:read_personal."
+            exit 1
+          fi
 
       - name: Run security review
         uses: anthropics/claude-code-security-review@0c6a49f1fa56a1d472575da86a94dbc1edb78eda # main; this repo requires SHA pins
