@@ -1,20 +1,15 @@
 name: PR turn labels
 
 on:
-  # pull_request_target runs the workflow from the base branch with a write
-  # token, so fork PRs can be labeled. It is safe here because the job only
-  # checks out the base branch and never runs code from the PR.
-  pull_request_target: # zizmor: ignore[dangerous-triggers]
-    types:
-      [
-        opened,
-        reopened,
-        synchronize,
-        ready_for_review,
-        converted_to_draft,
-        labeled,
-        unlabeled,
-      ]
+  # PR events start "PR turn labels trigger" (stale-trigger.yaml), which has
+  # no permissions and runs nothing from the PR. When it finishes, this runs
+  # from the base branch with a write token, so fork PRs can be labeled.
+  # GitHub blocks pull_request_target in public repositories by default, so
+  # this uses workflow_run instead. It is safe because the job only checks out
+  # the base branch and reads nothing from the trigger run but its head commit.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: ["PR turn labels trigger"]
+    types: [completed]
   issue_comment:
     types: [created]
   schedule:
@@ -32,17 +27,16 @@ permissions: {}
 
 concurrency:
   # One run per PR for events, and one for full sweeps.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number || 'all' }}
+  group: ${{ github.workflow }}-${{ github.event.issue.number || github.event.workflow_run.head_sha || 'all' }}
   cancel-in-progress: false
 
 jobs:
   turn-labels:
-    # Skip comments on issues, and label changes other than on-hold.
+    # Skip comments on issues. The trigger skips label changes other than
+    # on-hold, and a skipped trigger run does not count.
     if: >-
       (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
-      (github.event_name != 'pull_request_target' ||
-        !contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
-        github.event.label.name == 'on-hold')
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -76,7 +70,8 @@ jobs:
           # API limit.
           OPERATIONS_PER_RUN: "60"
           # Empty for scheduled and manual runs, which check every open PR.
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || '' }}
+          PR_NUMBER: ${{ github.event.issue.number || '' }}
+          PR_HEAD_SHA: ${{ github.event.workflow_run.head_sha || '' }}
           DRY_RUN: ${{ inputs.dry_run || false }}
         with:
           script: |
