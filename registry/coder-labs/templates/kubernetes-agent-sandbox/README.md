@@ -105,7 +105,7 @@ docker buildx build --platform linux/amd64 \
 
 ## Architecture
 
-![agent-sandbox architecture: Coder workspaces run in Sandboxes under gVisor or Kata, a scratch workspace claims a booted Sandbox from a warm pool, and a NetworkPolicy for each workspace limits its egress](../../.images/kubernetes-agent-sandbox-architecture.svg)
+![agent-sandbox architecture: Coder workspaces run in Sandboxes under gVisor or Kata. A persistent workspace has its own NetworkPolicy. A scratch workspace claims a booted Sandbox from a warm pool and uses the NetworkPolicy of the pool's SandboxTemplate. Public internet egress is for persistent workspaces only](../../.images/kubernetes-agent-sandbox-architecture.svg)
 
 - **Persistent home:** Terraform creates a disk, a NetworkPolicy for the profile, a Secret with the agent token, and a Sandbox. Stop deletes the Secret and the Sandbox, and keeps the disk and the NetworkPolicy. Delete also deletes them.
 - **Scratch home:** Terraform creates only a SandboxClaim. agent-sandbox hands it a booted Pod from the warm pool, and the Pod reads the agent token from an annotation. Stop deletes the Pod and its home, so nothing survives a stop.
