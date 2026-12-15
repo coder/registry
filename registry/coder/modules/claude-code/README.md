@@ -83,7 +83,7 @@ Claude Code in a detached `tmux` session or under `nohup` opens no IDE, SSH, or 
 ```tf
 module "claude-code" {
   source            = "registry.coder.com/coder/claude-code/coder"
-  version           = "5.5.3"
+  version           = "5.6.0"
   agent_id          = coder_agent.main.id
   anthropic_api_key = "xxxx-xxxxx-xxxx"
 
