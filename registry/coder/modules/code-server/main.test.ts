@@ -52,8 +52,7 @@ const JSONC_EXTENSIONS_JSON = `{
   ]
 }`;
 
-// Every container test needs jq and curl, so they come from one image built
-// in beforeAll.
+// Tests that need jq or curl use this image, built once in beforeAll.
 let testImage: string;
 
 let cleanupContainers: string[] = [];
@@ -114,7 +113,7 @@ describe("code-server", async () => {
       settings: '{"editor.fontSize": 14}',
     });
 
-    const containerId = await runContainer(testImage);
+    const containerId = await runContainer("ubuntu:22.04");
     cleanupContainers.push(containerId);
 
     // Create a mock code-server CLI
@@ -313,7 +312,7 @@ done
 exit 1`,
     });
 
-    const containerId = await runContainer(testImage);
+    const containerId = await runContainer("ubuntu:22.04");
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [

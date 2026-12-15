@@ -16,11 +16,11 @@ import {
   findResourceInstance,
 } from "~test";
 
+// Set timeout to 2 minutes for tests that install packages
 setDefaultTimeout(2 * 60 * 1000);
 
-// Tests that need jq or python3 get them from images built once in beforeAll.
+// Tests that need jq use this image, built once in beforeAll.
 let jqImage: string;
-let python3Image: string;
 
 // Mock vscode-web CLI that records every `--install-extension <id>` call as
 // "INSTALLED:<id>" on stdout so tests can assert which extensions the script
@@ -83,10 +83,9 @@ afterEach(async () => {
 describe("vscode-web", async () => {
   beforeAll(
     async () => {
-      [, jqImage, python3Image] = await Promise.all([
+      [, jqImage] = await Promise.all([
         runTerraformInit(import.meta.dir),
         buildUbuntuImage(["jq"]),
-        buildUbuntuImage(["python3"]),
       ]);
     },
     5 * 60 * 1000,
@@ -240,7 +239,7 @@ chmod +x /tmp/vscode-web/bin/code-server`,
       settings: '{"new.setting": "new_value"}',
     });
 
-    const containerId = await runContainer(python3Image);
+    const containerId = await runContainer("python:3.12-slim");
     cleanupContainers.push(containerId);
 
     // Create mock code-server CLI (no jq installed)
