@@ -14,7 +14,7 @@ run "default_output" {
   }
 
   assert {
-    condition     = output.kiro_url == "kiro://coder.coder-remote/open?owner=default&workspace=default&url=https://mydeployment.coder.com&token=$SESSION_TOKEN"
+    condition     = output.kiro_url == "kiro://coder.coder-remote/open?owner=default&workspace=default&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank"
     error_message = "Default kiro_url must match expected value"
   }
 }
@@ -28,7 +28,7 @@ run "adds_folder" {
   }
 
   assert {
-    condition     = output.kiro_url == "kiro://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN"
+    condition     = output.kiro_url == "kiro://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank"
     error_message = "URL must include folder parameter"
   }
 }
@@ -43,7 +43,7 @@ run "folder_and_open_recent" {
   }
 
   assert {
-    condition     = output.kiro_url == "kiro://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN"
+    condition     = output.kiro_url == "kiro://coder.coder-remote/open?owner=default&workspace=default&folder=/foo/bar&openRecent&url=https://mydeployment.coder.com&token=$SESSION_TOKEN&windowId=_blank"
     error_message = "URL must include folder and openRecent parameters"
   }
 }

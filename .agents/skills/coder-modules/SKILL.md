@@ -85,7 +85,7 @@ The generated namespace README contains placeholder fields (`display_name`, `bio
 - Common variable: `agent_id` (string, required, no default)
 - Common variable: `order` (number, default `null`, controls UI position)
 - Use `locals {}` for computed values: URL normalization, base64 encoding, `file()` script content, config assembly
-- Modules can consume other registry modules via `module` blocks (e.g. `cursor` uses `vscode-desktop-core`, CLI wrappers use `agentapi`). Before consuming a module, read its `main.tf` and `README.md` to understand the full interface: accepted variables, outputs, prerequisites, and runtime requirements. If you are inside the registry repo, read these files directly. Otherwise, read the module's page at `https://registry.coder.com/modules/<namespace>/<module-name>` which includes the full source, README, and variable definitions. Never pass arguments without confirming they exist.
+- Modules can consume other registry modules via `module` blocks (e.g. `cursor` uses `vscode-desktop-core`, agent CLI wrappers use `coder-utils`). Before consuming a module, read its `main.tf` and `README.md` to understand the full interface: accepted variables, outputs, prerequisites, and runtime requirements. If you are inside the registry repo, read these files directly. Otherwise, read the module's page at `https://registry.coder.com/modules/<namespace>/<module-name>` which includes the full source, README, and variable definitions. Never pass arguments without confirming they exist.
 - Most modules expose configuration via `variable` blocks, letting the template pass values. Use `coder_parameter` inside a module only when the module needs to present a UI choice directly to the workspace user (e.g. region selectors, IDE pickers).
 - For parameter-only modules (region selectors, etc.), use `dynamic "option"` with `for_each` from a `locals` map and expose an `output` for the selected value.
 - `coder_script` icons use the `/icon/<name>.svg` format. The `display_name` is typically the product name (e.g. "code-server", "Git Clone", "File Browser").
@@ -359,6 +359,7 @@ Before considering the work complete, verify:
 - Shell scripts handle errors gracefully (`|| echo "Warning..."` for non-fatal failures)
 - No hardcoded values that should be configurable via variables
 - Asset and icon paths in frontmatter and Terraform must be relative (e.g. `../../../../.icons/`), not absolute. External hyperlinks to docs or other websites are fine.
+- The [`module-scorecard`](../module-scorecard/SKILL.md) skill has run on the module, its in-scope gaps are fixed, and its report is ready for the PR
 
 ## Response to the User
 
@@ -366,4 +367,4 @@ In your response, include:
 
 - If a new namespace was created, remind the user to fill out the namespace README (`display_name`, `bio`, `status`, `github`, etc.) and replace the placeholder avatar. Note that this is only needed if they plan to contribute to the registry.
 - If any icons were referenced but not found, list them and note they need to be sourced and added to both this repo's `.icons/` directory and the `coder/coder` repo at `site/static/icon/`.
-- A note that to contribute the module to the public registry, they can open a pull request to <https://github.com/coder/registry>.
+- A note that to contribute the module to the public registry, they can open a draft pull request to <https://github.com/coder/registry> with the matching template from `.github/PULL_REQUEST_TEMPLATE/`, and include the scorecard report.
