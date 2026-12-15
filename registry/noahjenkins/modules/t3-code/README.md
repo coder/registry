@@ -75,17 +75,24 @@ module "t3-code" {
 
 Coder stores parameter values in its database, where template administrators can read them.
 
-Your tailnet policy must let your devices reach the workspace on port 443. The default policy allows this. If you have changed it, add a grant such as:
+Your tailnet policy must let your devices reach the workspace on port 443. Tailscale's default policy allows this between a user's own devices. If your policy restricts traffic, create the auth key with a tag such as `tag:coder-workspace`, and grant your devices access to that tag:
 
 ```json
 {
-  "src": ["autogroup:member"],
-  "dst": ["autogroup:self"],
-  "ip": ["tcp:443"]
+  "tagOwners": {
+    "tag:coder-workspace": ["autogroup:member"]
+  },
+  "grants": [
+    {
+      "src": ["autogroup:member"],
+      "dst": ["tag:coder-workspace"],
+      "ip": ["tcp:443"]
+    }
+  ]
 }
 ```
 
-Without it, the apps report that the environment endpoint timed out, and `tailscaled.log` shows `Drop: ... no rules matched`.
+A tag keeps the grant working when a new ephemeral node replaces the old one with a different address. In a tailnet shared by several people, this grant lets every member reach every tagged workspace, although T3 Code still requires a pairing code. Without a matching grant, the apps report that the environment endpoint timed out, and `tailscaled.log` shows `Drop: ... no rules matched`.
 
 The node is named `<workspace>-<owner>` unless you set `tailscale_hostname`. If Tailscale cannot sign in, T3 Code still starts without it. Do not enable this if the workspace image already runs `tailscaled`.
 
