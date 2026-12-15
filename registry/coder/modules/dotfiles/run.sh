@@ -4,7 +4,7 @@ set -euo pipefail
 
 DOTFILES_URI="${DOTFILES_URI}"
 DOTFILES_USER="${DOTFILES_USER}"
-DOTFILES_BRANCH="${DOTFILES_BRANCH}"
+DOTFILES_BRANCH=$(echo -n "${DOTFILES_BRANCH}" | base64 -d)
 
 # Validate DOTFILES_URI to prevent command injection (defense in depth)
 if [ -n "$DOTFILES_URI" ]; then
