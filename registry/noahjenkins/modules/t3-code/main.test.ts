@@ -330,6 +330,21 @@ describe("t3-code", () => {
       expect(again.stdout).toContain("already installed");
     });
 
+    test("downloads from a mirror", async () => {
+      const { id, scripts } = await setup({
+        install_t3: "true",
+        t3_download_url: "https://mirror.example.com/t3/",
+      });
+      await mockRelease(id);
+      const resp = await runScript(id, "install", scripts.install);
+      expect(resp.exitCode).toBe(0);
+      const curlCalls = await readFileContainer(id, "/tmp/curl-calls");
+      expect(curlCalls).toContain(
+        "https://mirror.example.com/t3/v0.1.16/t3-0.1.16-linux-x64.tar.gz",
+      );
+      expect(curlCalls).not.toContain("github.com");
+    });
+
     test("rejects a release that fails its checksum", async () => {
       const { id, scripts } = await setup({ install_t3: "true" });
       await mockRelease(id, true);

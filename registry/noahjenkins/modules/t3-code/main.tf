@@ -25,6 +25,17 @@ variable "t3_version" {
   }
 }
 
+variable "t3_download_url" {
+  description = "The base URL of T3 Code release downloads. The module fetches '<url>/v<version>/t3-<version>-linux-<arch>.tar.gz' and '<url>/v<version>/SHA256SUMS'. Point it at a mirror for restricted networks, with a pinned t3_version."
+  type        = string
+  default     = "https://github.com/pingdotgg/t3code/releases/download"
+
+  validation {
+    condition     = can(regex("^https?://", var.t3_download_url))
+    error_message = "t3_download_url must be an http or https URL."
+  }
+}
+
 variable "install_t3" {
   description = "Whether to download T3 Code. When false, a working `t3` must already be on PATH."
   type        = bool
@@ -143,6 +154,17 @@ variable "tailscale_version" {
   default     = "1.106.5"
 }
 
+variable "tailscale_download_url" {
+  description = "The base URL of Tailscale downloads. The module fetches '<url>/tailscale_<version>_<arch>.tgz' and its '.sha256' file. Point it at a mirror for restricted networks."
+  type        = string
+  default     = "https://pkgs.tailscale.com/stable"
+
+  validation {
+    condition     = can(regex("^https?://", var.tailscale_download_url))
+    error_message = "tailscale_download_url must be an http or https URL."
+  }
+}
+
 variable "pre_install_script" {
   description = "A script to run before T3 Code is installed."
   type        = string
@@ -188,6 +210,8 @@ locals {
     WEB_APP           = tostring(var.web_app)
     TAILSCALE         = tostring(local.tailscale)
     TAILSCALE_VERSION = var.tailscale_version
+    T3_DOWNLOAD_URL   = trimsuffix(var.t3_download_url, "/")
+    TS_DOWNLOAD_URL   = trimsuffix(var.tailscale_download_url, "/")
     T3_HOME_B64       = local.t3_home_b64
     LAUNCHER_B64      = filebase64("${path.module}/scripts/launcher.py")
     PAIR_B64          = base64encode(local.pair_script)

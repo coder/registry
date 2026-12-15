@@ -10,6 +10,8 @@ tags: [ai, agent, web, ide, mobile]
 
 Runs [T3 Code](https://github.com/pingdotgg/t3code), a GUI for coding agents such as Codex and Claude Code, in a Coder workspace. Open it in the browser from the Coder dashboard, or connect the T3 Code desktop and mobile apps to the workspace.
 
+![T3 Code opened from the Coder dashboard, with its terminal running in the workspace](../../.images/t3-code.png)
+
 ```tf
 module "t3-code" {
   count    = data.coder_workspace.me.start_count
@@ -29,6 +31,7 @@ module "t3-code" {
 - `curl`, `tar`, and `sha256sum` in the workspace image.
 - `python3` in the workspace image, for the dashboard app.
 - A [wildcard access URL](https://coder.com/docs/admin/networking/wildcard-access-url) on the Coder deployment, for the dashboard app. T3 Code cannot run under a path, so the dashboard app only works as a subdomain app.
+- No root access. The module installs everything under the home directory and runs as the workspace user.
 - Persistent storage for the home directory. T3 Code keeps threads, paired devices, and the T3 Connect sign-in in `~/.t3`; set `data_dir` to move it.
 
 ## Open T3 Code from the Coder dashboard
@@ -38,6 +41,8 @@ The module adds a **T3 Code** app to the workspace. Clicking it signs the browse
 1. Coder checks that the user owns the workspace before the request reaches the workspace.
 2. A small launcher in the workspace creates a single-use T3 Code pairing token that expires after two minutes.
 3. The launcher redirects the browser to T3 Code's own pairing page, on a hidden app named `<slug>-server`. T3 Code exchanges the token for a browser session that lasts 30 days. Opening the app again replaces that browser's session.
+
+The T3 Code server in the workspace runs the agents, so closing the browser tab or the app does not stop a running thread. Reopen T3 Code from any client to continue the same threads. Threads are stored in `data_dir` and survive workspace restarts.
 
 Both apps are shared with the workspace owner only. Anyone who can open T3 Code can run agents and terminals as the workspace user.
 
@@ -122,6 +127,36 @@ module "t3-code" {
 }
 ```
 
+### Use T3 Code from the workspace image
+
+Set `install_t3 = false` when the image already has a `t3` on PATH, for example from `npm install -g t3`. The module then downloads nothing unless Tailscale is enabled.
+
+```tf
+module "t3-code" {
+  count      = data.coder_workspace.me.start_count
+  source     = "registry.coder.com/noahjenkins/t3-code/coder"
+  version    = "1.0.0"
+  agent_id   = coder_agent.main.id
+  install_t3 = false
+}
+```
+
+### Download from a mirror
+
+Point the downloads at an internal mirror that copies the release files with the same names. A mirror needs a pinned `t3_version`.
+
+```tf
+module "t3-code" {
+  count                  = data.coder_workspace.me.start_count
+  source                 = "registry.coder.com/noahjenkins/t3-code/coder"
+  version                = "1.0.0"
+  agent_id               = coder_agent.main.id
+  t3_version             = "0.1.16"
+  t3_download_url        = "https://artifacts.example.com/t3code/releases/download"
+  tailscale_download_url = "https://artifacts.example.com/tailscale/stable"
+}
+```
+
 ### Pin a T3 Code release
 
 T3 Code changes its CLI between releases. The module defaults to a release it was tested with; set `t3_version` to choose another.
@@ -135,6 +170,22 @@ module "t3-code" {
   t3_version = "0.1.16"
 }
 ```
+
+## Network access
+
+The module contacts these endpoints from the workspace:
+
+| Endpoint                                                                 | When                                                             | Purpose                                                                               |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `github.com` and GitHub's release asset hosts                            | Install, unless `install_t3 = false` or `t3_download_url` is set | T3 Code release and `SHA256SUMS`                                                      |
+| `pkgs.tailscale.com`                                                     | Install, with Tailscale, unless `tailscale_download_url` is set  | Tailscale release and checksum                                                        |
+| `controlplane.tailscale.com`, Tailscale DERP relays, `log.tailscale.com` | Runtime, with Tailscale                                          | Tailnet coordination, relayed traffic, and Tailscale's client logs                    |
+| Let's Encrypt, through Tailscale                                         | Runtime, with Tailscale                                          | The HTTPS certificate for Tailscale Serve                                             |
+| `accounts.t3.codes`, `relay.t3.codes`                                    | Runtime, after signing in to T3 Connect                          | T3 Connect sign-in and relay                                                          |
+| `raw.githubusercontent.com`                                              | Runtime                                                          | T3 Code's agent compatibility manifest                                                |
+| `ingest.t3.codes`                                                        | Runtime                                                          | T3 Code's usage telemetry, controlled by T3 Code's `T3CODE_TELEMETRY_ENABLED` setting |
+
+The agents that T3 Code runs also contact their own model providers. The dashboard app and Coder Connect only use the connection between the workspace and Coder. In an air-gapped workspace, set `install_t3 = false` or use a mirror, and leave Tailscale and T3 Connect off.
 
 ## Troubleshooting
 

@@ -7,6 +7,8 @@ T3_VERSION='${T3_VERSION}'
 WEB_APP='${WEB_APP}'
 TAILSCALE='${TAILSCALE}'
 TAILSCALE_VERSION='${TAILSCALE_VERSION}'
+T3_DOWNLOAD_URL='${T3_DOWNLOAD_URL}'
+TS_DOWNLOAD_URL='${TS_DOWNLOAD_URL}'
 T3_HOME=$(printf '%s' '${T3_HOME_B64}' | base64 -d)
 
 case "$T3_HOME" in
@@ -48,6 +50,10 @@ esac
 
 install_t3() {
   if [ "$T3_VERSION" = latest ]; then
+    if [ "$T3_DOWNLOAD_URL" != https://github.com/pingdotgg/t3code/releases/download ]; then
+      echo "Set t3_version to a release number when t3_download_url points at a mirror." >&2
+      exit 1
+    fi
     local latest_url
     latest_url=$(curl --fail --silent --location --output /dev/null --write-out '%%{url_effective}' \
       https://github.com/pingdotgg/t3code/releases/latest)
@@ -62,7 +68,7 @@ install_t3() {
     echo "T3 Code $T3_VERSION is already installed."
   else
     local archive="t3-$T3_VERSION-$T3_PLATFORM.tar.gz"
-    local base="https://github.com/pingdotgg/t3code/releases/download/v$T3_VERSION"
+    local base="$T3_DOWNLOAD_URL/v$T3_VERSION"
     local staging
     mkdir -p "$(dirname "$dest")"
     # Remove staging folders left by an interrupted install.
@@ -120,8 +126,8 @@ if [ "$TAILSCALE" = true ]; then
     echo "Downloading Tailscale $TAILSCALE_VERSION..."
     ts_archive="tailscale_$${TAILSCALE_VERSION}_$${TAILSCALE_ARCH}.tgz"
     ts_staging=$(mktemp -d "$MODULE_DIR/tailscale.staging-XXXXXX")
-    fetch "https://pkgs.tailscale.com/stable/$ts_archive" "$ts_staging/$ts_archive"
-    fetch "https://pkgs.tailscale.com/stable/$ts_archive.sha256" "$ts_staging/$ts_archive.sha256"
+    fetch "$TS_DOWNLOAD_URL/$ts_archive" "$ts_staging/$ts_archive"
+    fetch "$TS_DOWNLOAD_URL/$ts_archive.sha256" "$ts_staging/$ts_archive.sha256"
     if [ "$(sha256 "$ts_staging/$ts_archive")" != "$(tr -d '[:space:]' < "$ts_staging/$ts_archive.sha256")" ]; then
       echo "Checksum mismatch for $ts_archive." >&2
       rm -rf "$ts_staging"

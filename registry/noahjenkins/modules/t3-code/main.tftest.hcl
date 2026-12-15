@@ -156,3 +156,14 @@ run "relative_data_dir" {
 
   expect_failures = [var.data_dir]
 }
+
+run "invalid_download_url" {
+  command = plan
+
+  variables {
+    agent_id        = "foo"
+    t3_download_url = "github.com/pingdotgg/t3code/releases/download"
+  }
+
+  expect_failures = [var.t3_download_url]
+}
