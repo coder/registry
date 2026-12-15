@@ -51,6 +51,37 @@ export const runContainer = async (
   return containerID.trim();
 };
 
+/**
+ * Builds an ubuntu:22.04 image with the given apt packages and returns its tag.
+ * Call it once in beforeAll and pass the tag to runContainer, instead of
+ * running apt-get in every test: a slow Ubuntu mirror can hang one install
+ * past the test timeout. The build retries and times out apt requests, and
+ * Docker caches the result, so later calls with the same packages are instant.
+ */
+export const buildUbuntuImage = async (packages: string[]): Promise<string> => {
+  const sorted = [...packages].sort();
+  const tag = `registry-test/ubuntu-22.04:${sorted.join("-")}`;
+  const apt = "apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30";
+  const dockerfile = [
+    "FROM ubuntu:22.04",
+    `RUN ${apt} update -qq && ${apt} install -y -qq --no-install-recommends ${sorted.join(" ")} && rm -rf /var/lib/apt/lists/*`,
+  ].join("\n");
+  const proc = spawn(["docker", "build", "-q", "-t", tag, "-"], {
+    stdin: new Blob([dockerfile]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    readableStreamToText(proc.stdout),
+    readableStreamToText(proc.stderr),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new Error(`docker build ${tag} failed:\n${stdout}${stderr}`);
+  }
+  return tag;
+};
+
 export const removeContainer = async (id: string) => {
   const proc = spawn(["docker", "rm", "-f", id], {
     stderr: "pipe",

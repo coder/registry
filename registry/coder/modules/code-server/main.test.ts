@@ -6,8 +6,8 @@ import {
   afterEach,
   setDefaultTimeout,
 } from "bun:test";
-import { spawn } from "bun";
 import {
+  buildUbuntuImage,
   execContainer,
   findResourceInstance,
   removeContainer,
@@ -52,32 +52,9 @@ const JSONC_EXTENSIONS_JSON = `{
   ]
 }`;
 
-// Every container test needs jq and curl. Installing them with apt-get in
-// each test made the suite flaky: a slow Ubuntu mirror could hang one install
-// past the test timeout. Build the image once, with apt retries and timeouts,
-// so a bad mirror costs one retry in beforeAll instead of a failed test.
-const TEST_IMAGE = "registry-test/code-server:ubuntu-22.04";
-const TEST_IMAGE_DOCKERFILE = `FROM ubuntu:22.04
-RUN apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update -qq \\
-  && apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y -qq --no-install-recommends ca-certificates curl jq \\
-  && rm -rf /var/lib/apt/lists/*
-`;
-
-const buildTestImage = async () => {
-  const proc = spawn(["docker", "build", "-q", "-t", TEST_IMAGE, "-"], {
-    stdin: new Blob([TEST_IMAGE_DOCKERFILE]),
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  if (exitCode !== 0) {
-    throw new Error(`docker build ${TEST_IMAGE} failed:\n${stdout}${stderr}`);
-  }
-};
+// Every container test needs jq and curl, so they come from one image built
+// in beforeAll.
+let testImage: string;
 
 let cleanupContainers: string[] = [];
 
@@ -95,7 +72,11 @@ afterEach(async () => {
 describe("code-server", async () => {
   beforeAll(
     async () => {
-      await Promise.all([runTerraformInit(import.meta.dir), buildTestImage()]);
+      const [, image] = await Promise.all([
+        runTerraformInit(import.meta.dir),
+        buildUbuntuImage(["ca-certificates", "curl", "jq"]),
+      ]);
+      testImage = image;
     },
     5 * 60 * 1000,
   );
@@ -133,7 +114,7 @@ describe("code-server", async () => {
       settings: '{"editor.fontSize": 14}',
     });
 
-    const containerId = await runContainer(TEST_IMAGE);
+    const containerId = await runContainer(testImage);
     cleanupContainers.push(containerId);
 
     // Create a mock code-server CLI
@@ -177,7 +158,7 @@ chmod +x /tmp/code-server/bin/code-server`,
       settings: '{"new.setting": "new_value"}',
     });
 
-    const containerId = await runContainer(TEST_IMAGE);
+    const containerId = await runContainer(testImage);
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -229,7 +210,7 @@ chmod +x /tmp/code-server/bin/code-server`,
       machine_settings: '{"template.setting": "template_value"}',
     });
 
-    const containerId = await runContainer(TEST_IMAGE);
+    const containerId = await runContainer(testImage);
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -281,7 +262,7 @@ chmod +x /tmp/code-server/bin/code-server`,
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer(TEST_IMAGE);
+    const containerId = await runContainer(testImage);
     cleanupContainers.push(containerId);
 
     // use_cached + a pre-existing binary skips the real install so the script
@@ -332,7 +313,7 @@ done
 exit 1`,
     });
 
-    const containerId = await runContainer(TEST_IMAGE);
+    const containerId = await runContainer(testImage);
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -378,7 +359,7 @@ JSONEOF
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer(TEST_IMAGE);
+    const containerId = await runContainer(testImage);
     cleanupContainers.push(containerId);
 
     await execContainer(containerId, [
@@ -420,7 +401,7 @@ JSONCEOF`,
       agent_id: "foo",
     });
 
-    const id = await runContainer(TEST_IMAGE);
+    const id = await runContainer(testImage);
     cleanupContainers.push(id);
 
     const script = findResourceInstance(state, "coder_script").script;
