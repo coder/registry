@@ -101,8 +101,10 @@ Open the Web RDP app, or use `coder ssh`.
 
 ![A Windows Server 2022 workspace in Web RDP](../../.images/incus-vm-windows.png)
 
+Each workspace gets a random `Administrator` password. The windows-rdp module sets it at each start, and the workspace page shows it in the resource metadata.
+
 > [!WARNING]
-> The windows-rdp module sets the `Administrator` password to `coderRDP!`. To change it, set `admin_password` on the module in `windows.tf`.
+> The golden image uses the public password `coderRDP!` until the agent sets the workspace password at the first start. Do not expose port 3389 of the VMs, and use an Incus network that blocks traffic between workspaces.
 
 > [!NOTE]
 > The golden image does not use Sysprep. All workspaces have the same hostname and machine SID. Do not join them to a domain. The evaluation ISO gives a license for 180 days.

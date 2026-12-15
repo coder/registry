@@ -85,7 +85,7 @@
         <SkipMachineOOBE>true</SkipMachineOOBE>
         <SkipUserOOBE>true</SkipUserOOBE>
       </OOBE>
-      <!-- The windows-rdp module sets its own Administrator password on each start. -->
+      <!-- This build password is public. The template sets a random Administrator password for each workspace on each start. -->
       <UserAccounts>
         <AdministratorPassword>
           <Value>coderRDP!</Value>

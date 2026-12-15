@@ -12,6 +12,10 @@ terraform {
       source  = "hashicorp/null"
       version = "~> 3.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.0"
+    }
   }
 }
 
@@ -322,6 +326,14 @@ resource "coder_metadata" "info" {
   item {
     key   = "disk"
     value = "${local.disk_size} GiB"
+  }
+  dynamic "item" {
+    for_each = random_password.windows_admin
+    content {
+      key       = "Administrator password"
+      value     = item.value.result
+      sensitive = true
+    }
   }
 }
 

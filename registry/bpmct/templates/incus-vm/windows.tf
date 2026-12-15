@@ -8,12 +8,24 @@ variable "windows_image" {
   default     = "windows-server-2022"
 }
 
+# Each workspace gets its own Administrator password. The windows-rdp module
+# sets it on each start and replaces the public password of the golden image.
+resource "random_password" "windows_admin" {
+  count   = local.is_windows ? 1 : 0
+  length  = 20
+  special = true
+  # Leave out characters that need special handling in XML, JavaScript, or
+  # PowerShell strings: <>&'`"
+  override_special = "~!@#$%^*_-+=|(){}[]:;,.?/"
+}
+
 module "windows_rdp" {
-  count      = data.coder_workspace.me.start_count == 1 && local.is_windows ? 1 : 0
-  source     = "registry.coder.com/coder/windows-rdp/coder"
-  version    = "~> 1.4"
-  agent_id   = coder_agent.main[0].id
-  agent_name = "main"
+  count          = data.coder_workspace.me.start_count == 1 && local.is_windows ? 1 : 0
+  source         = "registry.coder.com/coder/windows-rdp/coder"
+  version        = "~> 1.4"
+  agent_id       = coder_agent.main[0].id
+  agent_name     = "main"
+  admin_password = random_password.windows_admin[0].result
 }
 
 # The instance depends on this resource, so Terraform destroys the instance
