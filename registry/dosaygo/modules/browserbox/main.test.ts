@@ -24,6 +24,8 @@ const DEFAULT_IMAGE =
   "ghcr.io/browserbox/browserbox:21.1.2@sha256:b115f1dee7a9b3339f097deddafa562f801c8fc336df0c467aab0db7bab0f337";
 const TEST_LICENSE_KEY = "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-1111-2222";
 const TEST_LOGIN_TOKEN = "0123456789abcdef0123456789abcdef";
+const CHROME_SECCOMP_IN_IMAGE =
+  "/usr/local/bin/bbx-docker.d/chrome-seccomp.json";
 
 let testDir: string;
 let binDir: string;
@@ -31,7 +33,7 @@ let traceFile: string;
 let envTraceFile: string;
 
 function renderScript(
-  name: "install" | "start",
+  name: "install" | "start" | "stop",
   variables: Record<string, string> = {},
 ): string {
   const result = Bun.spawnSync(
@@ -107,7 +109,7 @@ beforeEach(() => {
   mkdirSync(binDir);
   writeFileSync(traceFile, "");
   writeFileSync(envTraceFile, "");
-  for (const cmd of ["bash", "base64", "mkdir", "dirname"]) {
+  for (const cmd of ["bash", "base64", "mkdir", "dirname", "mv"]) {
     const resolved = Bun.which(cmd);
     if (!resolved) {
       throw new Error(`Required test command missing: ${cmd}`);
@@ -192,7 +194,18 @@ describe("BrowserBox start script", () => {
     const trace = readFileSync(traceFile, "utf8");
     const envTrace = readFileSync(envTraceFile, "utf8");
 
-    expect(trace).toContain("rm<-f><browserbox>");
+    expect(trace).toContain("inspect<browserbox>");
+    expect(trace).toContain("stop<--time><300><browserbox>");
+    expect(trace).toContain("rm<browserbox>");
+    expect(trace).not.toContain("<-f>");
+    expect(trace).not.toContain("<--restart>");
+    expect(trace).toContain(
+      `run<--rm><--entrypoint><cat><${DEFAULT_IMAGE}><${CHROME_SECCOMP_IN_IMAGE}>`,
+    );
+    expect(trace).toContain(
+      `<--security-opt><seccomp=${testDir}/.coder-modules/dosaygo/browserbox/chrome-seccomp.json>`,
+    );
+    expect(trace).not.toContain("unconfined");
     expect(trace).toContain("run<-d><--name><browserbox>");
     expect(trace).toContain("<--stop-timeout><300>");
     expect(trace).toContain("<--shm-size><1g>");
@@ -213,6 +226,30 @@ describe("BrowserBox start script", () => {
     expect(
       existsSync(join(testDir, ".coder-modules/dosaygo/browserbox/data")),
     ).toBe(true);
+  });
+
+  it("ignores generic LICENSE_KEY and LOGIN_TOKEN variables from the workspace", () => {
+    stubDocker();
+    const script = renderScript("start", { accept_agreement: "true" });
+    const res = runScript(script, {
+      LICENSE_KEY: TEST_LICENSE_KEY,
+      LOGIN_TOKEN: TEST_LOGIN_TOKEN,
+    });
+    expect(res.exitCode).toBe(1);
+    expect(readFileSync(traceFile, "utf8")).toBe("");
+  });
+
+  it("adds --pull never when pull_image is false", () => {
+    stubDocker();
+    const script = renderScript("start", {
+      accept_agreement: "true",
+      pull_image: "false",
+    });
+    const res = runScript(script, { BROWSERBOX_LICENSE_KEY: TEST_LICENSE_KEY });
+    expect(res.exitCode).toBe(0);
+    const trace = readFileSync(traceFile, "utf8");
+    expect(trace).toContain("run<--rm><--pull><never><--entrypoint><cat>");
+    expect(trace).toContain(`run<--pull><never><-d><--name><browserbox>`);
   });
 
   it("mounts license_key_file read-only and configures service_hosts and SYS_NICE", () => {
@@ -246,5 +283,25 @@ describe("BrowserBox start script", () => {
     expect(trace).toContain("BBX_SERVICE_HOSTS=");
     expect(trace).toContain("browser.example.com");
     expect(trace).not.toContain("BBX_HOSTNAME=");
+  });
+});
+
+describe("BrowserBox stop script", () => {
+  it("stops with a long timeout before removing, honouring DOCKER_HOST", () => {
+    stubDocker();
+    const script = renderScript("stop", {
+      docker_host: "unix:///tmp/custom-docker.sock",
+    });
+    const res = runScript(script);
+    expect(res.exitCode).toBe(0);
+    const trace = readFileSync(traceFile, "utf8");
+    expect(trace.indexOf("stop<--time><300><browserbox>")).toBeGreaterThan(-1);
+    expect(trace.indexOf("rm<browserbox>")).toBeGreaterThan(
+      trace.indexOf("stop<--time><300><browserbox>"),
+    );
+    expect(trace).not.toContain("<-f>");
+    expect(readFileSync(envTraceFile, "utf8")).toContain(
+      "DOCKER_HOST=unix:///tmp/custom-docker.sock;",
+    );
   });
 });

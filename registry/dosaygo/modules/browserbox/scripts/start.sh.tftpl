@@ -14,6 +14,7 @@ ARG_SHM_SIZE='${ARG_SHM_SIZE}'
 ARG_ADD_SYS_NICE='${ARG_ADD_SYS_NICE}'
 ARG_LICENSE_KEY_FILE_B64='${ARG_LICENSE_KEY_FILE_B64}'
 ARG_DOCKER_HOST_B64='${ARG_DOCKER_HOST_B64}'
+ARG_PULL_IMAGE='${ARG_PULL_IMAGE}'
 
 if [ -n "$${ARG_DOCKER_HOST_B64}" ]; then
   DOCKER_HOST="$(printf '%s' "$${ARG_DOCKER_HOST_B64}" | base64 -d)"
@@ -39,7 +40,7 @@ if [ -n "$${ARG_LICENSE_KEY_FILE_B64}" ]; then
     exit 1
   fi
 else
-  RESOLVED_LICENSE_KEY="$${BROWSERBOX_LICENSE_KEY:-$${LICENSE_KEY:-}}"
+  RESOLVED_LICENSE_KEY="$${BROWSERBOX_LICENSE_KEY:-}"
   if [ -z "$${RESOLVED_LICENSE_KEY}" ]; then
     echo "Error: BrowserBox requires a commercial license key (set license_key, license_key_file, or BROWSERBOX_LICENSE_KEY)." >&2
     echo "Get a license or 7-day evaluation at https://browserbox.io" >&2
@@ -48,7 +49,7 @@ else
   export LICENSE_KEY="$${RESOLVED_LICENSE_KEY}"
 fi
 
-RESOLVED_LOGIN_TOKEN="$${BROWSERBOX_LOGIN_TOKEN:-$${LOGIN_TOKEN:-}}"
+RESOLVED_LOGIN_TOKEN="$${BROWSERBOX_LOGIN_TOKEN:-}"
 if [ -n "$${RESOLVED_LOGIN_TOKEN}" ]; then
   export LOGIN_TOKEN="$${RESOLVED_LOGIN_TOKEN}"
 fi
@@ -78,13 +79,28 @@ while ! docker info >/dev/null 2>&1; do
   attempt=$((attempt + 1))
 done
 
-docker rm -f "$${ARG_CONTAINER_NAME}" >/dev/null 2>&1 || true
+# Stop (not kill) an old container: a killed container keeps its licence seat for several minutes.
+if docker inspect "$${ARG_CONTAINER_NAME}" >/dev/null 2>&1; then
+  docker stop --time 300 "$${ARG_CONTAINER_NAME}" >/dev/null 2>&1 || true
+  docker rm "$${ARG_CONTAINER_NAME}" >/dev/null
+fi
+
+# Docker's default seccomp profile blocks the user namespaces Chromium's sandbox needs.
+# The image ships a profile that adds only clone and unshare; use it instead of seccomp=unconfined.
+SECCOMP_PROFILE="$${HOME}/.coder-modules/dosaygo/browserbox/chrome-seccomp.json"
+mkdir -p "$(dirname "$${SECCOMP_PROFILE}")"
+PULL_FLAG=()
+if [ "$${ARG_PULL_IMAGE}" != "true" ]; then
+  PULL_FLAG=(--pull never)
+fi
+docker run --rm $${PULL_FLAG[@]+"$${PULL_FLAG[@]}"} --entrypoint cat "$${ARG_IMAGE}" /usr/local/bin/bbx-docker.d/chrome-seccomp.json > "$${SECCOMP_PROFILE}.tmp"
+mv "$${SECCOMP_PROFILE}.tmp" "$${SECCOMP_PROFILE}"
 
 docker_args=(
   -d
   --name "$${ARG_CONTAINER_NAME}"
-  --restart unless-stopped
   --stop-timeout 300
+  --security-opt "seccomp=$${SECCOMP_PROFILE}"
   --shm-size "$${ARG_SHM_SIZE}"
   -p "127.0.0.1:$${ARG_PORT}:$${ARG_PORT}"
   -v "$${DATA_DIR_ABS}:/home/bbuser"
@@ -119,5 +135,5 @@ if [ -n "$${RESOLVED_LOGIN_TOKEN}" ]; then
 fi
 
 echo "Starting BrowserBox container $${ARG_CONTAINER_NAME} on 127.0.0.1:$${ARG_PORT}..."
-docker run "$${docker_args[@]}" "$${ARG_IMAGE}"
+docker run $${PULL_FLAG[@]+"$${PULL_FLAG[@]}"} "$${docker_args[@]}" "$${ARG_IMAGE}"
 echo "BrowserBox started. Generated login link (when login_token is unset): /home/bbuser/.config/dosaygo/bbpro/login.link inside container $${ARG_CONTAINER_NAME}."

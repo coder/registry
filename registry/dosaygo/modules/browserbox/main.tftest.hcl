@@ -13,17 +13,17 @@ run "defaults" {
   }
 
   assert {
-    condition     = coder_app.browserbox.url == "http://localhost:8080"
+    condition     = coder_app.browserbox[0].url == "http://localhost:8080"
     error_message = "Default coder_app URL must target localhost:8080."
   }
 
   assert {
-    condition     = coder_app.browserbox.slug == "browserbox" && coder_app.browserbox.display_name == "BrowserBox" && coder_app.browserbox.icon == "/icon/browserbox.svg"
+    condition     = coder_app.browserbox[0].slug == "browserbox" && coder_app.browserbox[0].display_name == "BrowserBox" && coder_app.browserbox[0].icon == "/icon/browserbox.svg"
     error_message = "coder_app metadata must match BrowserBox defaults."
   }
 
   assert {
-    condition     = coder_app.browserbox.subdomain && coder_app.browserbox.share == "owner"
+    condition     = coder_app.browserbox[0].subdomain && coder_app.browserbox[0].share == "owner"
     error_message = "coder_app must default to subdomain=true and share=owner."
   }
 
@@ -69,13 +69,8 @@ run "custom_configuration_and_service_hosts" {
   }
 
   assert {
-    condition     = coder_app.browserbox.url == "http://localhost:9090" && !coder_app.browserbox.subdomain && coder_app.browserbox.share == "authenticated"
-    error_message = "coder_app must reflect custom port, subdomain, and share settings."
-  }
-
-  assert {
-    condition     = coder_app.browserbox.order == 4 && coder_app.browserbox.group == "Browsers"
-    error_message = "coder_app must reflect custom order and group."
+    condition     = length(coder_app.browserbox) == 0
+    error_message = "With service_hosts set, no coder_app is created (BrowserBox would answer 421 to Coder's hostname)."
   }
 
   assert {
@@ -235,4 +230,35 @@ run "rejects_invalid_tls_mode" {
   }
 
   expect_failures = [var.tls_mode]
+}
+
+run "coder_app_custom_settings_without_service_hosts" {
+  command = plan
+
+  variables {
+    agent_id  = "test-agent"
+    port      = 9090
+    subdomain = false
+    share     = "authenticated"
+    order     = 4
+    group     = "Browsers"
+  }
+
+  assert {
+    condition     = coder_app.browserbox[0].url == "http://localhost:9090" && !coder_app.browserbox[0].subdomain && coder_app.browserbox[0].share == "authenticated" && coder_app.browserbox[0].order == 4 && coder_app.browserbox[0].group == "Browsers"
+    error_message = "coder_app must reflect custom port, subdomain, share, order and group."
+  }
+}
+
+run "stop_script_stops_before_removing" {
+  command = plan
+
+  variables {
+    agent_id = "test-agent"
+  }
+
+  assert {
+    condition     = coder_script.stop.run_on_stop && strcontains(local.stop_script, "docker stop --time 300")
+    error_message = "A run_on_stop script must stop the container with a long timeout."
+  }
 }

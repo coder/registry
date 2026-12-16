@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.0"
+  required_version = ">= 1.9"
 
   required_providers {
     coder = {
@@ -26,7 +26,7 @@ variable "image" {
 }
 
 variable "pull_image" {
-  description = "Pull the BrowserBox container image during module install. Set to false in air-gapped environments where the image is pre-loaded."
+  description = "Pull the BrowserBox container image during module install. Set to false in air-gapped environments where the image is pre-loaded; start then runs with --pull never and fails if the image is missing."
   type        = bool
   default     = true
 }
@@ -84,7 +84,7 @@ variable "port" {
 }
 
 variable "service_hosts" {
-  description = "Optional four-origin hostnames for BrowserBox ZETA routing (main, audio, docs, devtools). When set, all four must be distinct valid hostnames."
+  description = "Optional four-origin hostnames for BrowserBox routing (main, audio, docs, devtools). When set, all four must be distinct valid hostnames and the Coder app is not created: you serve the four hostnames yourself. Untested through Coder."
   type = object({
     main     = string
     audio    = string
@@ -94,7 +94,7 @@ variable "service_hosts" {
   default = null
 
   validation {
-    condition = var.service_hosts == null || (
+    condition = var.service_hosts == null ? true : (
       can(regex("^[a-zA-Z0-9.-]+$", var.service_hosts.main)) &&
       can(regex("^[a-zA-Z0-9.-]+$", var.service_hosts.audio)) &&
       can(regex("^[a-zA-Z0-9.-]+$", var.service_hosts.docs)) &&
@@ -186,7 +186,7 @@ variable "add_sys_nice" {
 }
 
 variable "docker_host" {
-  description = "Optional DOCKER_HOST URI when Docker runs on a non-default socket or remote daemon."
+  description = "Optional DOCKER_HOST for a Docker daemon running inside the workspace on a non-default socket (for example rootless Docker). A daemon on another host is not supported: the port is published on loopback and the key file and data_dir are bind-mounted on the daemon's host."
   type        = string
   default     = ""
 
@@ -270,7 +270,22 @@ locals {
     ARG_ADD_SYS_NICE         = tostring(var.add_sys_nice)
     ARG_LICENSE_KEY_FILE_B64 = var.license_key_file != "" ? base64encode(var.license_key_file) : ""
     ARG_DOCKER_HOST_B64      = var.docker_host != "" ? base64encode(var.docker_host) : ""
+    ARG_PULL_IMAGE           = tostring(var.pull_image)
   })
+
+  stop_script = templatefile("${path.module}/scripts/stop.sh.tftpl", {
+    ARG_CONTAINER_NAME  = var.container_name
+    ARG_DOCKER_HOST_B64 = var.docker_host != "" ? base64encode(var.docker_host) : ""
+  })
+}
+
+resource "coder_script" "stop" {
+  agent_id     = var.agent_id
+  display_name = "BrowserBox: stop"
+  icon         = local.icon
+  run_on_stop  = true
+  timeout      = 330
+  script       = local.stop_script
 }
 
 resource "coder_env" "license_key" {
@@ -299,9 +314,12 @@ module "coder_utils" {
   start_script        = local.start_script
 }
 
-# BrowserBox's internal Nginx listener returns HTTP 421 for requests whose Host
-# header is not in BBX_SERVICE_HOSTS, so omit an HTTP GET / healthcheck here.
+# With service_hosts set, BrowserBox's Nginx answers HTTP 421 to any Host that is not
+# one of the four configured names, and Coder forwards its own app hostname. So the
+# Coder app exists only when service_hosts is null; with service_hosts, put your own
+# proxy in front of the four hostnames. No healthcheck: a GET / probe would get a 421.
 resource "coder_app" "browserbox" {
+  count        = var.service_hosts == null ? 1 : 0
   agent_id     = var.agent_id
   slug         = var.slug
   display_name = var.display_name
