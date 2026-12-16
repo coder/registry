@@ -54,6 +54,8 @@ jobs:
     if: needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
     environment: release-tags
+    outputs:
+      pushed: ${{ steps.pushed.outputs.pushed }}
     permissions:
       contents: read
       id-token: write # Cloud KMS signs the registry publisher App's JWT
@@ -74,6 +76,9 @@ jobs:
             echo "::error::Planned ${PLANNED} tags but would now create ${count}; dispatch a new run."
             exit 1
           fi
+          ./scripts/tag_release.sh --dry-run --format json \
+            | jq -r '.modules[] | select(.already_existed == false and .tag_name != "") | .tag_name' \
+            > "${RUNNER_TEMP}/planned-tags"
 
       - name: Generate registry App token
         id: app_token
@@ -102,11 +107,30 @@ jobs:
           gh auth setup-git
           ./scripts/tag_release.sh --auto-approve
 
+      # The push step can fail after some batches landed, so check the remote rather than its result.
+      - name: Check whether any planned tag was pushed
+        id: pushed
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          pushed=false
+          if [[ -s "${RUNNER_TEMP}/planned-tags" ]]; then
+            remote="$(git ls-remote --tags origin 'refs/tags/release/*' | cut -f2)"
+            while IFS= read -r tag; do
+              if grep -qxF "refs/tags/${tag}" <<< "${remote}"; then
+                pushed=true
+                break
+              fi
+            done < "${RUNNER_TEMP}/planned-tags"
+          fi
+          echo "pushed=${pushed}" >> "${GITHUB_OUTPUT}"
+
   deploy:
     name: Deploy registry
     needs: tag
-    # Also deploy after a partial push failure, so the tags that did land are published.
-    if: ${{ !cancelled() && (needs.tag.result == 'success' || needs.tag.result == 'failure') }}
+    # Deploy whenever tags were pushed, even if a later batch failed, but not after a rejected
+    # approval or a failed check that pushed nothing.
+    if: ${{ !cancelled() && needs.tag.outputs.pushed == 'true' }}
     permissions:
       contents: read
       id-token: write
