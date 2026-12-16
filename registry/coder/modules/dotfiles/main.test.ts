@@ -6,6 +6,13 @@ import {
   testRequiredVariables,
 } from "~test";
 import { readableStreamToText, spawn } from "bun";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const parameterEnv = (name: string) =>
+  `CODER_PARAMETER_${createHash("sha256").update(name).digest("hex")}`;
 
 describe("dotfiles", async () => {
   await runTerraformInit(import.meta.dir);
@@ -117,8 +124,80 @@ describe("dotfiles", async () => {
       (r) => r.type === "coder_script",
     );
     expect(scriptResource?.instances[0].attributes.script).toContain(
-      `DOTFILES_BRANCH="${branch}"`,
+      `DOTFILES_BRANCH=$(echo -n "${btoa(branch)}" | base64 -d)`,
     );
+  });
+
+  it("passes valid branch names to coder dotfiles", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dotfiles-"));
+    await writeFile(
+      join(dir, "coder"),
+      `#!/usr/bin/env bash\nprintf '%s' "$4" > "${dir}/branch"\n`,
+      { mode: 0o755 },
+    );
+    const branches = ["main", "feature/new-thing", "release-1.2.3", "v2+fix"];
+    for (const branch of branches) {
+      const state = await runTerraformApply(
+        import.meta.dir,
+        { agent_id: "foo", dotfiles_uri: "https://github.com/coder/dotfiles" },
+        { [parameterEnv("dotfiles_branch")]: branch },
+      );
+      const instance = findResourceInstance(state, "coder_script");
+      const proc = spawn(["bash", "-c", instance.script], {
+        cwd: dir,
+        env: {
+          ...process.env,
+          HOME: dir,
+          USER: "coder",
+          PATH: `${dir}:${process.env.PATH}`,
+        },
+      });
+      expect(await proc.exited).toBe(0);
+      expect(await readFile(join(dir, "branch"), "utf8")).toBe(branch);
+    }
+  });
+
+  const maliciousBranches = [
+    "main; touch /tmp/pwned",
+    "$(touch /tmp/pwned)",
+    "`touch /tmp/pwned`",
+    'main"; touch /tmp/pwned; echo "',
+    "main\ntouch /tmp/pwned",
+    "--upload-pack=touch /tmp/pwned",
+  ];
+
+  it("rejects malicious dotfiles_branch", async () => {
+    for (const branch of maliciousBranches) {
+      await expect(
+        runTerraformApply(import.meta.dir, {
+          agent_id: "foo",
+          dotfiles_branch: branch,
+        }),
+      ).rejects.toThrow();
+    }
+  });
+
+  it("rejects malicious default_dotfiles_branch", async () => {
+    for (const branch of maliciousBranches) {
+      await expect(
+        runTerraformApply(import.meta.dir, {
+          agent_id: "foo",
+          default_dotfiles_branch: branch,
+        }),
+      ).rejects.toThrow();
+    }
+  });
+
+  it("rejects malicious dotfiles_branch parameter value", async () => {
+    for (const branch of maliciousBranches) {
+      await expect(
+        runTerraformApply(
+          import.meta.dir,
+          { agent_id: "foo" },
+          { [parameterEnv("dotfiles_branch")]: branch },
+        ),
+      ).rejects.toThrow();
+    }
   });
 
   it("default dotfiles_branch creates parameter", async () => {
