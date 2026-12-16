@@ -27,7 +27,7 @@ module "browserbox" {
 ## Requirements
 
 - Terraform 1.9 or newer.
-- An x86_64 Linux workspace with a Docker daemon **running inside the workspace** (the workspace host's own daemon, or rootless Docker with `docker_host` set to its socket), and at least 4 GB RAM. A daemon on another host is not supported: the container port is published on the workspace's loopback and the license key file and `data_dir` are bind-mounted on the daemon's host.
+- An x86_64 Linux workspace with a Docker daemon **running inside the workspace** (the workspace host's own daemon, Docker Engine inside a Sysbox workspace container, or rootless Docker with `docker_host` set to its socket), and at least 4 GB RAM. A daemon on another host is not supported: the container port is published on the workspace's loopback and the license key file and `data_dir` are bind-mounted on the daemon's host.
 - A BrowserBox license key in `license_key_file` (recommended, so the key stays out of Terraform state) or `license_key` (sensitive, injected with `coder_env` as `BROWSERBOX_LICENSE_KEY`).
 - Subdomain apps need a wildcard access URL on the Coder deployment (`subdomain = true`, the default).
 
@@ -35,15 +35,28 @@ module "browserbox" {
 
 None beyond a working Docker daemon. Docker's default seccomp profile blocks the user namespaces Chromium's sandbox needs, so Chromium exits with "No usable sandbox" on a stock Ubuntu 24.04 host. The module therefore starts the container with `chrome-seccomp.json`, which ships inside the BrowserBox image at `/usr/local/bin/bbx-docker.d/chrome-seccomp.json` and adds only `clone` and `unshare` to Docker's default profile. The module copies it out of the image into `~/.coder-modules/dosaygo/browserbox/` at start. It does not use `seccomp=unconfined`, add `SYS_ADMIN`, or change `kernel.apparmor_restrict_unprivileged_userns`.
 
+## Security: user namespaces
+
+Chromium's sandbox needs to create user namespaces, so the profile the module uses allows `clone` and `unshare`. A compromised process in the BrowserBox container can therefore create user namespaces too, which gives it access to more kernel code (and more kernel attack surface) than Docker's default profile allows. A kernel bug reached that way is a way out of the container.
+
+- Reasonable: a workspace with its own kernel or VM (a VM per workspace, or a single-user machine), or a node that only runs your own workloads. The kernel bug has nowhere to go but that workspace.
+- Risky: a node whose kernel is shared with other people's workspaces. A kernel escape there reaches their workspaces too. Put BrowserBox workspaces on dedicated nodes, or keep the module off shared-kernel pools. A Sysbox workspace container shares the node's kernel, so this applies to it as to any other container.
+
+The module never uses `seccomp=unconfined`, never adds `SYS_ADMIN`, and never turns off Chromium's own sandbox. For kernel, network and secrets isolation around agents and browsers in Coder workspaces, see [Sandbox agents](https://coder.com/docs/admin/templates/extending-templates/sandbox-agents).
+
 ## What was tested
 
-On 2026-12-16 on one Ubuntu 24.04 x86_64 host (Docker 29.10.2, stock sysctl settings, Terraform 1.10.5) with a Coder 2.40.2 server behind HTTPS with a wildcard app address (self-signed certificate, no port in the address):
+On 2026-12-16, with a Coder 2.40.2 server behind HTTPS and a wildcard app address (self-signed certificate, no port in the address), on one Ubuntu 24.04 x86_64 Hetzner VM (kernel 6.8, Docker 29.10.2, `kernel.apparmor_restrict_unprivileged_userns=1` as shipped). In every run below the license certified only where stated, and a page was "shown" only if a screenshot of the Coder app address showed the BrowserBox viewer with a loaded page.
 
-- The workspace's agent started the module; the license certified; the Coder app at `https://browserbox--<workspace>--<user>.<wildcard>` showed the BrowserBox viewer with a real page (duckduckgo.com) loaded, checked with a screenshot.
-- Stopping the workspace ran the stop script (`docker stop --time 300`, then `docker rm`); starting it again certified the license on the first try.
-- `bun test main.test.ts` and `terraform test` pass.
+- Workspace that uses the VM's own Docker daemon: Works. License certified, viewer showed duckduckgo.com, stop and start worked.
+- Docker workspace container started with the `sysbox-runc` runtime (Sysbox 0.7.2, [Docker in workspaces](https://coder.com/docs/admin/templates/extending-templates/docker-in-workspaces)), Docker Engine running inside it: Works with no extra settings. The workspace container was not privileged, the VM's sysctl was not changed, the module ran unchanged. License certified, 15 Chromium processes, viewer showed duckduckgo.com through the Coder app address (screenshot checked).
+- Privileged `docker:dind` sidecar, workspace reaches it with `docker_host = tcp://<sidecar>:2375` (same docs page): Does not work. The BrowserBox container exited before the license step.
 
-Not tested: Docker inside a Docker or Sysbox workspace container (nested containers can need more than the seccomp profile), a Docker daemon on another host, arm64, `subdomain = false`, and `service_hosts` through Coder. With the single Coder app, BrowserBox logged "audio service origin is the same as main service origin"; the viewer and page loading worked, audio was not checked.
+Why the sidecar fails: the module's license file and `data_dir` are bind mounts and its port is published on the Docker daemon's host, which here is the sidecar container, not the workspace. The daemon created an empty root-owned directory at the license file's path, and `localhost:8080` in the workspace (where the Coder app points) refused connections. This is the "daemon on another host" case below. The smallest change would be a template that shares the workspace's home and network with the sidecar; that was not tried.
+
+Also seen: stopping the workspace ran the stop script (`docker stop --time 300`, then `docker rm`) and starting it again certified the license on the first try (host-daemon setup). `bun test main.test.ts` and `terraform test` pass.
+
+Not tested: Envbox (Kubernetes only), Sysbox on Kubernetes, rootless Podman, a Docker daemon on another host, gVisor or Kata, arm64, `subdomain = false`, `service_hosts` through Coder, and whether the stop script releases the license seat when the Sysbox workspace container is removed straight away by the template (a container that is killed keeps its seat for several minutes). With the single Coder app, BrowserBox logged "audio service origin is the same as main service origin"; the viewer and page loading worked, audio was not checked.
 
 ## Stopping and the license seat
 
