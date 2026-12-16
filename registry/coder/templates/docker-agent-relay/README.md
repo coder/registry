@@ -18,7 +18,11 @@ exits, Agent Relay deletes the workspace.
 
 ## Prerequisites
 
-- Coder 2.39.0 or newer and Agent Relay v0.16.0 or newer.
+- Coder 2.39.0 or newer, for the 1.x runner modules and script ordering.
+- Agent Relay v0.16.0 or newer, which reports a failed setup step; see
+  [Startup order](#startup-order). We recommend v0.18.0, which also reports a
+  failed workspace build to the provider once, as final, instead of rebuilding
+  the same template on every redelivery.
 - A Docker host the provisioner can reach. The
   [Docker Containers](../docker/README.md) template covers giving Coder access
   to the Docker socket.

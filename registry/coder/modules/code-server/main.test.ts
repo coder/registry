@@ -14,6 +14,7 @@ import {
   runTerraformApply,
   runTerraformInit,
   testRequiredVariables,
+  withJq,
 } from "~test";
 
 setDefaultTimeout(2 * 60 * 1000);
@@ -146,11 +147,9 @@ chmod +x /tmp/code-server/bin/code-server`,
       settings: '{"new.setting": "new_value"}',
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
     await execContainer(containerId, [
       "bash",
       "-c",
@@ -200,11 +199,9 @@ chmod +x /tmp/code-server/bin/code-server`,
       machine_settings: '{"template.setting": "template_value"}',
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
     await execContainer(containerId, [
       "bash",
       "-c",
@@ -254,11 +251,8 @@ chmod +x /tmp/code-server/bin/code-server`,
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
-
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
 
     // use_cached + a pre-existing binary skips the real install so the script
     // reaches the auto-install path.
@@ -354,11 +348,8 @@ JSONEOF
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
-
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
 
     await execContainer(containerId, [
       "bash",
@@ -399,14 +390,9 @@ JSONCEOF`,
       agent_id: "foo",
     });
 
-    const id = await runContainer("ubuntu:latest");
+    // ubuntu:22.04 plus curl and CA certificates, for the real download.
+    const id = await runContainer("buildpack-deps:jammy-curl");
     cleanupContainers.push(id);
-
-    await execContainer(id, [
-      "bash",
-      "-c",
-      "apt-get update && apt-get install -y curl",
-    ]);
 
     const script = findResourceInstance(state, "coder_script").script;
     const result = await execContainer(id, ["bash", "-c", script]);
@@ -434,5 +420,5 @@ JSONCEOF`,
       "http://localhost:13337/healthz",
     ]);
     expect(health.exitCode).toBe(0);
-  }, 60000);
+  });
 });

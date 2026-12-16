@@ -1,0 +1,33 @@
+# Starts "PR turn labels" (stale.yaml) on PR events. It has no permissions,
+# checks out nothing, and runs no code from the PR: a pull_request run from a
+# fork can't get a write token, so the labeling happens in stale.yaml's
+# workflow_run job, from the base branch.
+
+name: PR turn labels trigger
+
+on:
+  pull_request:
+    types:
+      [
+        opened,
+        reopened,
+        synchronize,
+        ready_for_review,
+        converted_to_draft,
+        labeled,
+        unlabeled,
+      ]
+
+permissions: {}
+
+jobs:
+  trigger:
+    # Label changes only matter for on-hold. A skipped run doesn't start the
+    # labeling.
+    if: >-
+      !contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
+      github.event.label.name == 'on-hold'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the turn labels
+        run: echo "PR turn labels runs next, from the base branch."
