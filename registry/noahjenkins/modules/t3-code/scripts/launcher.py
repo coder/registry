@@ -44,9 +44,11 @@ def server_host(host):
     """Return the T3 Code app host for a launcher app host, or None.
 
     Coder names subdomain apps [prefix---]slug[--agent]--workspace--owner,
-    followed by the wildcard domain. Requiring the workspace and owner names
-    keeps the redirect, which carries a pairing token, on this workspace's
-    own app hostnames.
+    followed by the rest of the wildcard pattern: ".apps.example.com" for
+    *.apps.example.com, or "--apps.example.com" for *--apps.example.com.
+    Coder names never contain "--", so the label splits cleanly. Requiring
+    the workspace and owner names keeps the redirect, which carries a pairing
+    token, on this workspace's own app hostnames.
     """
     label, sep, domain = host.partition(".")
     if not sep or not domain:
@@ -56,9 +58,12 @@ def server_host(host):
         prefix, _, label = label.rpartition("---")
         prefix += "---"
     parts = label.lower().split("--")
-    if len(parts) not in (3, 4):
+    if parts[0] != LAUNCHER_SLUG:
         return None
-    if parts[0] != LAUNCHER_SLUG or parts[-2:] != [WORKSPACE_NAME, OWNER_NAME]:
+    names = [WORKSPACE_NAME, OWNER_NAME]
+    # Without an agent name the workspace follows the slug; with one, it
+    # follows the agent. Anything after the owner is the wildcard suffix.
+    if parts[1:3] != names and parts[2:4] != names:
         return None
     return prefix + "--".join([SERVER_SLUG] + parts[1:]) + "." + domain
 

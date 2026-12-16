@@ -211,6 +211,22 @@ describe("t3-code", () => {
       `//pr1---t3-code-server--${workspace}--${owner}.apps.example.com/pair#token=mock%2Btoken%2F1`,
     );
 
+    // A wildcard access URL such as *--apps.example.com appends "--apps".
+    const suffixWildcard = await launch(
+      id,
+      `t3-code--main--${workspace}--${owner}--apps.example.com`,
+    );
+    expect(suffixWildcard.rawLocation).toBe(
+      `//t3-code-server--main--${workspace}--${owner}--apps.example.com/pair#token=mock%2Btoken%2F1`,
+    );
+    const suffixWildcardNoAgent = await launch(
+      id,
+      `t3-code--${workspace}--${owner}--apps.example.com`,
+    );
+    expect(suffixWildcardNoAgent.rawLocation).toBe(
+      `//t3-code-server--${workspace}--${owner}--apps.example.com/pair#token=mock%2Btoken%2F1`,
+    );
+
     const calls = await readFileContainer(id, mockCalls);
     expect(calls).toContain(
       "auth pairing create --ttl 2m --label Coder dashboard --json",
@@ -226,6 +242,10 @@ describe("t3-code", () => {
     expect((await launch(id, "attacker.example.com")).status).toBe("400");
     expect(
       (await launch(id, `t3-code--main--other--${owner}.apps.example.com`))
+        .status,
+    ).toBe("400");
+    expect(
+      (await launch(id, `t3-code--main--other--${owner}--apps.example.com`))
         .status,
     ).toBe("400");
     expect(
