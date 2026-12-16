@@ -10,13 +10,13 @@ terraform {
 }
 
 variable "agent_id" {
-  type        = string
   description = "The ID of the Coder agent for the workspace that will install rc-pade."
+  type        = string
 }
 
 variable "rc_pade_version" {
-  type        = string
   description = "rc-pade release version to install."
+  type        = string
   default     = "v0.1.0"
 
   validation {
@@ -55,6 +55,14 @@ locals {
 
     MODULE_DIR="${local.module_dir}"
     SYNC_NAME="${local.sync_name}"
+
+    for command in coder mkdir base64 chmod tee; do
+      if ! command -v "$command" > /dev/null 2>&1; then
+        printf 'rc-pade-coder: required command not found: %s\n' "$command" >&2
+        exit 1
+      fi
+    done
+
     mkdir -p "$MODULE_DIR/scripts" "$MODULE_DIR/logs"
 
     cleanup() {
@@ -87,12 +95,12 @@ output "rc_pade_version" {
 }
 
 output "executable_path" {
-  description = "Workspace-local path to the installed rc-pade executable."
+  description = "Home-relative path to the installed workspace executable. Expand ~/ to the workspace user's home before passing the path to an exec API."
   value       = "~/.local/bin/rc-pade"
 }
 
 output "rc_pade_command" {
-  description = "Command or path suitable for modules/rc-pade-bindings.rc_pade_command."
+  description = "Home-relative command path for rc-pade-bindings, which expands ~/ in the workspace."
   value       = "~/.local/bin/rc-pade"
 }
 

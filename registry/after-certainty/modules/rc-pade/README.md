@@ -27,41 +27,47 @@ On workspace start, the module:
 1. selects the Linux `amd64` or `arm64` release for the workspace architecture;
 2. verifies the selected archive using an independently pinned SHA-256 digest,
    or downloads the release `SHA256SUMS` if no pin is configured;
-3. installs `rc-pade` under a restart-safe release cache and links
-   `~/.local/bin/rc-pade`;
-4. adds `~/.local/bin` to `PATH` in normal shell startup files;
-5. runs `rc-pade --version` and probes `rc-pade bind --help`.
+3. verifies the binary's version and `bind --help` output before promoting
+   it to the release cache and linking `~/.local/bin/rc-pade`.
+
+Run `"$HOME/.local/bin/rc-pade" --version` in the workspace. If
+`~/.local/bin` is already on your `PATH`, you can run `rc-pade` directly.
+The module leaves shell startup files to the workspace template or user.
 
 The module uses a non-blocking `coder_script` (login is not blocked) and
 materializes the installer at
 `~/.coder-modules/after-certainty/rc-pade/scripts/install.sh`, writing output to
 `~/.coder-modules/after-certainty/rc-pade/logs/install.log`.
 
-Unlike `coder-utils` installers, this module completes its Coder sync name
-**only after** checksum verification and version checks succeed. A failed
-install skips sync completion so dependents waiting on `module.rc_pade.scripts`
-remain fail-closed. Dependent Coder scripts should wait with:
+Pass `module.rc_pade.scripts` to a dependent script's
+`coder exp sync want` call. The install sync completes only after the
+checksum and CLI validation succeed. If installation fails, the Coder UI
+reports a failed install script while dependent waiters stay blocked until
+their wait is canceled or times out. Give unattended waiters a timeout and
+exit on a failed wait before invoking the CLI. Check the Coder script output
+or the install log above for the failure.
 
-```bash
-coder exp sync want <self> ${join(" ", module.rc_pade.scripts)}
-```
-
-The module reports the normalized release tag via `rc_pade_version`, the
-installed path via `executable_path` and `rc_pade_command` (both
-`~/.local/bin/rc-pade`), and the fail-closed synchronization names via
-`scripts`.
-
-Restart-safe installs skip re-download when the cached artifact digest still
-matches and the cached binary still reports the expected version. Damaged or
-wrong-version caches are reinstalled. Staged candidates are validated before
-cache promotion so failed updates leave any previous working installation in
-place.
+The release cache lives under
+`~/.coder-modules/after-certainty/rc-pade/releases/`. Restarts reuse the
+cached binary when its recorded archive digest matches the expected digest
+and it passes both CLI checks. The installer replaces damaged or
+wrong-version caches only after validating a staged replacement.
 
 > [!NOTE]
 > This module intentionally uses a direct `coder_script` instead of
 > `coder-utils`. `coder-utils` completes sync on EXIT even when the install
 > fails; dependents waiting on `scripts` must stay fail-closed until
 > checksum and version validation succeed.
+
+## Network access
+
+Unpinned installs fetch `SHA256SUMS` from `github.com` on every start,
+including when a cached binary is available. If the release manifest is
+unreachable, installation fails and the sync stays incomplete. A pinned
+install with a valid cache can restart offline. On a cache miss, the
+installer downloads the archive from GitHub Releases, which can redirect
+to `release-assets.githubusercontent.com`. Allow HTTPS access to both
+hosts for downloads. The installed CLI's network needs depend on how you use it.
 
 ## Release trust and checksum pinning
 
@@ -108,40 +114,12 @@ module "rc_pade" {
 
 ### Composition with bindings (outside this Registry package)
 
-Keep installation separate from handoff verification, capability projection, and
-broker authorization. A separately owned bindings helper lives in the maintained
-source repository and is **not** published here:
-
-```tf
-module "rc_pade" {
-  source   = "registry.coder.com/after-certainty/rc-pade/coder"
-  version  = "1.0.0"
-  agent_id = coder_agent.main.id
-}
-
-module "rc_pade_bindings" {
-  source   = "git::https://github.com/After-Certainty/pade-coder.git//modules/rc-pade-bindings"
-  agent_id = coder_agent.main.id
-
-  verified_profile_path = "~/.config/pade/rc-downstream/verified-profile.yaml"
-  policy_path           = "~/.config/pade/rc-downstream/policy.yaml"
-  allow_capabilities    = ["github.repo.read"]
-
-  broker_binding = module.pade.broker_binding
-  bindings_path  = module.pade.bindings_path
-  pade_scripts   = module.pade.scripts
-
-  prerequisite_scripts = concat(
-    ["rc-handoff-verify"],
-    module.rc_pade.scripts,
-  )
-
-  rc_pade_command = module.rc_pade.rc_pade_command
-}
-```
-
-The caller still owns signed-handoff verification. This module only installs the
-released `rc-pade` binary.
+The [pade-coder bindings helper](https://github.com/After-Certainty/pade-coder/tree/main/modules/rc-pade-bindings)
+can wait on `module.rc_pade.scripts` alongside the caller's signed-handoff
+verification and consume `module.rc_pade.rc_pade_command` directly. For
+other consumers, resolve the leading `~/` against the workspace user's
+home before passing the path to a quoted shell command or an exec API.
+For shell scripts, use `"$HOME/.local/bin/rc-pade"`.
 
 ## Boundaries
 
@@ -154,4 +132,7 @@ released `rc-pade` binary.
 
 ## Prerequisites
 
-- A Linux workspace with `curl`, `tar`, `sha256sum`, `awk`, and `find`.
+- A Linux workspace with Bash, the Coder CLI, `curl`, `tar` with gzip
+  support, `awk`, `find`, and the standard utilities `base64`, `cat`,
+  `chmod`, `cp`, `ln`, `mkdir`, `mktemp`, `mv`, `rm`, `sha256sum`,
+  `tee`, and `uname`. Installation runs as the workspace user.

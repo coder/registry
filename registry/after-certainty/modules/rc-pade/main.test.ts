@@ -143,7 +143,7 @@ const setup = async (
     expect(bootstrap.stderr).toBe("");
   }
 
-  let fixtureVars = {};
+  let archiveVars = {};
   if (options.fixturePin) {
     const digest = await execContainer(id, [
       "sh",
@@ -151,11 +151,21 @@ const setup = async (
       `sha256sum /fixtures/rc-pade-v0.1.0-linux-${options.fixturePin}.tar.gz | awk '{print $1}'`,
     ]);
     expect(digest.exitCode).toBe(0);
-    fixtureVars = { rc_pade_archive_sha256: digest.stdout.trim() };
+    archiveVars = { rc_pade_archive_sha256: digest.stdout.trim() };
+  } else if (options.realNetwork) {
+    const result = await execContainer(id, ["uname", "-m"]);
+    expect(result.exitCode).toBe(0);
+    const arch = result.stdout.trim();
+    if (!["x86_64", "aarch64"].includes(arch)) {
+      throw new Error(`unsupported smoke-test container architecture: ${arch}`);
+    }
+    archiveVars = {
+      rc_pade_archive_sha256: arch === "aarch64" ? ARM64_SHA : AMD64_SHA,
+    };
   }
   const state = await runTerraformApply(import.meta.dir, {
     ...requiredVars,
-    ...fixtureVars,
+    ...archiveVars,
     ...vars,
   });
   const instance = findResourceInstance(state, "coder_script", "install");
@@ -234,6 +244,7 @@ describe("rc-pade", () => {
 
   it("installs the amd64 release and validates the executable", async () => {
     const { run, sh } = await setup();
+    await sh("printf '# workspace profile\\n' > /root/.profile");
     const result = await run();
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("installing rc-pade v0.1.0");
@@ -248,6 +259,12 @@ describe("rc-pade", () => {
 
     const mode = await sh(`stat -c %a "$(readlink -f ${RC_PADE_BIN})"`);
     expect(mode.stdout.trim()).toBe("755");
+    expect((await sh(`readlink ${RC_PADE_BIN}`)).stdout.trim()).toBe(
+      `${MODULE_DIR}/releases/rc-pade-v0.1.0/rc-pade`,
+    );
+    expect((await sh("cat /root/.profile")).stdout).toBe(
+      "# workspace profile\n",
+    );
   });
 
   it("selects the arm64 release on aarch64", async () => {
@@ -271,6 +288,19 @@ describe("rc-pade", () => {
     expect((await sh("cat /tmp/curl.log")).stdout.trim().split("\n")).toEqual([
       `${RELEASE_URL}/SHA256SUMS`,
     ]);
+  });
+
+  it("requires the release manifest on unpinned restarts", async () => {
+    const { run, sh } = await setup();
+    expect((await run()).exitCode).toBe(0);
+    await sh("rm /fixtures/SHA256SUMS /tmp/coder.log");
+    const result = await run();
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stdout).toContain("could not fetch release checksums");
+    expect((await sh("cat /tmp/coder.log")).stdout.trim()).toBe(
+      `exp sync start ${SYNC_NAME}`,
+    );
+    expect((await sh(`test -x ${RC_PADE_BIN}`)).exitCode).toBe(0);
   });
 
   it("uses the pinned archive checksum without consulting SHA256SUMS", async () => {
@@ -306,7 +336,7 @@ cd /fixtures && sha256sum rc-pade-*.tar.gz > SHA256SUMS`);
   it("does not accept a cached release whose recorded digest differs from the pin", async () => {
     const { run, sh } = await setup({}, { fixturePin: "amd64" });
     expect((await run()).exitCode).toBe(0);
-    await sh(`printf '%064d\\n' 0 > /root/.local/share/coder-modules/after-certainty/rc-pade/releases/rc-pade-v0.1.0/.artifact-sha256
+    await sh(`printf '%064d\\n' 0 > ${MODULE_DIR}/releases/rc-pade-v0.1.0/.artifact-sha256
 printf 'changed' >> /fixtures/rc-pade-v0.1.0-linux-amd64.tar.gz
 cd /fixtures && sha256sum rc-pade-*.tar.gz > SHA256SUMS
 rm -f /tmp/coder.log /tmp/rc-pade.log`);
@@ -416,7 +446,10 @@ rm -f /tmp/curl.log /tmp/coder.log`);
     ).toBe(goodVersion);
   });
 
-  it("rejects a staged candidate whose bind help exits nonzero", async () => {
+  it.each([
+    ["Usage of bind:", 1],
+    ["error: no such subcommand bind", 0],
+  ])("rejects invalid bind help %s (exit %i)", async (help, status) => {
     const { run, sh } = await setup();
     expect((await run()).exitCode).toBe(0);
     const goodVersion = (
@@ -427,8 +460,8 @@ rm -f /tmp/curl.log /tmp/coder.log`);
 cat > /build/bad/rc-pade <<'EOF'
 #!/bin/sh
 if [ "$1" = "bind" ] && [ "$2" = "--help" ]; then
-  echo "Usage of bind:"
-  exit 1
+  echo "${help}"
+  exit ${status}
 fi
 echo "rc-pade v0.1.0"
 EOF
@@ -495,8 +528,8 @@ rm -f /tmp/curl.log /tmp/coder.log`);
   it("reinstalls when a cached binary is damaged", async () => {
     const { run, sh } = await setup();
     expect((await run()).exitCode).toBe(0);
-    await sh(`printf '#!/bin/sh\\necho broken\\n' > /root/.local/share/coder-modules/after-certainty/rc-pade/releases/rc-pade-v0.1.0/rc-pade
-chmod 0755 /root/.local/share/coder-modules/after-certainty/rc-pade/releases/rc-pade-v0.1.0/rc-pade
+    await sh(`printf '#!/bin/sh\\necho broken\\n' > ${MODULE_DIR}/releases/rc-pade-v0.1.0/rc-pade
+chmod 0755 ${MODULE_DIR}/releases/rc-pade-v0.1.0/rc-pade
 rm -f /tmp/curl.log /tmp/coder.log`);
     const recovered = await run();
     expect(recovered.exitCode).toBe(0);
@@ -514,7 +547,7 @@ rm -f /tmp/curl.log /tmp/coder.log`);
   it("reinstalls when a cached binary prints the expected version but exits nonzero", async () => {
     const { run, sh } = await setup();
     expect((await run()).exitCode).toBe(0);
-    await sh(`cat > /root/.local/share/coder-modules/after-certainty/rc-pade/releases/rc-pade-v0.1.0/rc-pade <<'EOF'
+    await sh(`cat > ${MODULE_DIR}/releases/rc-pade-v0.1.0/rc-pade <<'EOF'
 #!/bin/sh
 if [ "$1" = "bind" ] && [ "$2" = "--help" ]; then
   echo "Usage of bind:"
@@ -523,7 +556,7 @@ fi
 echo "rc-pade v0.1.0"
 exit 1
 EOF
-chmod 0755 /root/.local/share/coder-modules/after-certainty/rc-pade/releases/rc-pade-v0.1.0/rc-pade
+chmod 0755 ${MODULE_DIR}/releases/rc-pade-v0.1.0/rc-pade
 rm -f /tmp/curl.log /tmp/coder.log`);
     const recovered = await run();
     expect(recovered.exitCode).toBe(0);
@@ -557,15 +590,14 @@ rm -f /tmp/curl.log /tmp/coder.log`);
     expect((await sh("test -e /tmp/curl.log")).exitCode).not.toBe(0);
   });
 
-  it("installs the published Linux amd64 release and verifies arm64 digests", async () => {
-    const sums = await (await fetch(`${RELEASE_URL}/SHA256SUMS`)).text();
+  it("installs the published release for the container architecture", async () => {
+    const response = await fetch(`${RELEASE_URL}/SHA256SUMS`);
+    expect(response.ok).toBe(true);
+    const sums = await response.text();
     expect(sums).toContain(`${AMD64_SHA}  rc-pade-v0.1.0-linux-amd64.tar.gz`);
     expect(sums).toContain(`${ARM64_SHA}  rc-pade-v0.1.0-linux-arm64.tar.gz`);
 
-    const { run, sh } = await setup(
-      { rc_pade_archive_sha256: AMD64_SHA },
-      { realNetwork: true },
-    );
+    const { run, sh } = await setup({}, { realNetwork: true });
     const result = await run();
     if (result.exitCode !== 0) {
       throw new Error(

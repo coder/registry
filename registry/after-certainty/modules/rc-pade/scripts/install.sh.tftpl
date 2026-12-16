@@ -4,7 +4,7 @@ set -euo pipefail
 RC_PADE_VERSION='${RC_PADE_VERSION}'
 RC_PADE_ARCHIVE_SHA256='${RC_PADE_ARCHIVE_SHA256}'
 INSTALL_DIR="$HOME/.local/bin"
-RELEASES_DIR="$HOME/.local/share/coder-modules/after-certainty/rc-pade/releases"
+RELEASES_DIR="$HOME/.coder-modules/after-certainty/rc-pade/releases"
 RELEASE_DIR="$RELEASES_DIR/rc-pade-$RC_PADE_VERSION"
 RC_PADE_BIN="$INSTALL_DIR/rc-pade"
 
@@ -39,15 +39,10 @@ version_matches() {
 
 bind_help_ok() {
   local bin="$1"
-  local out status
+  local out
   [[ -x "$bin" ]] || return 1
-  set +e
-  out="$("$bin" bind --help 2>&1)"
-  status=$?
-  set -e
-  [[ "$status" -eq 0 ]] || return 1
-  [[ "$out" == *"Usage of bind"* ]] || [[ "$out" == *"bind"* ]] || return 1
-  return 0
+  out="$("$bin" bind --help 2>&1)" || return 1
+  [[ $'\n'"$out"$'\n' == *$'\nUsage of bind:\n'* ]]
 }
 
 validate_rc_pade() {
@@ -57,7 +52,7 @@ validate_rc_pade() {
   return 0
 }
 
-for command in curl tar sha256sum awk find; do
+for command in uname curl tar sha256sum awk find mktemp mkdir cat cp chmod mv rm ln; do
   command -v "$command" > /dev/null 2>&1 || die "required command not found: $command"
 done
 
@@ -74,10 +69,9 @@ esac
 
 asset="rc-pade-$RC_PADE_VERSION-$os-$arch.tar.gz"
 base_url="https://github.com/After-Certainty/rc-pade/releases/download/$RC_PADE_VERSION"
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-
 mkdir -p "$INSTALL_DIR" "$RELEASES_DIR"
+tmp="$(mktemp -d "$RELEASES_DIR/.install.XXXXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
 
 say "resolving rc-pade $RC_PADE_VERSION ($os/$arch)"
 
@@ -88,7 +82,8 @@ if [[ -n "$RC_PADE_ARCHIVE_SHA256" ]]; then
 else
   curl --fail --silent --show-error --location --retry 2 \
     --connect-timeout 10 --max-time 60 \
-    -o "$tmp/SHA256SUMS" "$base_url/SHA256SUMS"
+    -o "$tmp/SHA256SUMS" "$base_url/SHA256SUMS" \
+    || die "could not fetch release checksums for $asset"
 
   expected_sha="$(awk -v asset="$asset" '$2 == asset { print $1 }' "$tmp/SHA256SUMS")"
   [[ -n "$expected_sha" ]] || die "release checksum does not contain $asset"
@@ -150,26 +145,6 @@ if ! validate_rc_pade "$RC_PADE_BIN"; then
   die "rc-pade validation failed want=$RC_PADE_VERSION got=$got"
 fi
 
-add_shell_exports() {
-  profile="$1"
-  touch "$profile"
-  grep -qF 'export PATH="$HOME/.local/bin:$PATH"' "$profile" \
-    || printf '\n# after-certainty/rc-pade\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$profile"
-}
-
-add_shell_exports "$HOME/.profile"
-for profile in "$HOME/.bash_profile" "$HOME/.bashrc" "$HOME/.zprofile" "$HOME/.zshrc"; do
-  if [ -f "$profile" ]; then
-    add_shell_exports "$profile"
-  fi
-done
-
-if [ -f "$HOME/.config/fish/config.fish" ]; then
-  grep -qF 'fish_add_path $HOME/.local/bin' "$HOME/.config/fish/config.fish" \
-    || printf '\n# after-certainty/rc-pade\nfish_add_path $HOME/.local/bin\n' >> "$HOME/.config/fish/config.fish"
-fi
-
-export PATH="$INSTALL_DIR:$PATH"
 version_out="$("$RC_PADE_BIN" --version)"
 say "rc_pade_version_output=$version_out"
 # Capture help fully first. Piping the binary through head under pipefail can
