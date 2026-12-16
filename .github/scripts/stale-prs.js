@@ -2,9 +2,10 @@
 // on their author for too long.
 //
 // A PR is waiting on its author when the latest comment or review from someone
-// other than the author is newer than the author's latest comment, review, or
-// push. Only feedback from users with triage access or higher counts, so
-// drive-by comments cannot start the clock. Bots, automation accounts such as
+// other than the author is newer than the author's latest comment, review,
+// push, or move between draft and ready for review. Only feedback from users
+// with triage access or higher counts, so drive-by comments cannot start the
+// clock. Bots, automation accounts such as
 // coder-workflows, and slash commands such as
 // /scorecard are ignored, and an approval does not count as waiting on the
 // author.
@@ -24,7 +25,8 @@
 //   on a maintainer: only the author can move a draft forward, and
 //   maintainers can move their own PRs forward.
 // - Still stale DAYS_BEFORE_CLOSE days after that: comment and close.
-// - The author comments, reviews, or pushes: remove stale.
+// - The author comments, reviews, pushes, or moves the PR between draft and
+//   ready for review: remove stale.
 //
 // Bot PRs are skipped. Set PR_NUMBER to check one PR, or PR_HEAD_SHA to check
 // the open PR whose head is that commit, or leave both empty to
@@ -120,7 +122,11 @@ async function getActivity({
           record(comment.user, comment.created_at);
         }
         break;
+      // Force pushes and moves between draft and ready for review count only
+      // when the author does them.
       case "head_ref_force_pushed":
+      case "convert_to_draft":
+      case "ready_for_review":
         if (event.actor?.login === author) {
           record(event.actor, event.created_at);
         }
