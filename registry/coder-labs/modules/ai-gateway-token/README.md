@@ -39,16 +39,18 @@ Only that token is put in the workspace.
 
 ## How it works
 
-- The token is created at apply time on each workspace start. A plan creates nothing.
+- Each workspace has one token, named `ai-gateway-<workspace-id>`.
+  On each start, the module looks up that token by name, deletes it, then creates a new one, so tokens do not pile up.
+- All requests run at apply time. A plan neither deletes nor creates a token.
 - Prebuilds get an empty token. The claim build creates a token for the new owner.
-- If the Coder API does not return `201`, the build fails. The module never falls back to the owner's session token.
-- The token is not revoked when the workspace stops, because Coder deletes the session token before a stop build runs.
-  It expires after `lifetime_hours`, or after the deployment's default token lifetime when `lifetime_hours` is `0`.
-  Each start creates a new token named `ai-gateway-<workspace-id-prefix>-<timestamp>`.
+- If the Coder API returns an error, the build fails. The module never falls back to the owner's session token.
+- The token is not revoked when the workspace stops or is deleted, because Coder deletes the session token before those builds run.
+  It stays valid until the next start replaces it, or until it expires after `lifetime_hours`, or after the deployment's default token lifetime when `lifetime_hours` is `0`.
 
 ## Requirements
 
 - The provisioner must reach the Coder access URL over HTTPS.
+- The provisioner must have `curl`, which deletes the previous token. The Coder server image includes it.
 - The `hashicorp/http` provider. Air-gapped deployments must mirror it.
 - The owner must be allowed to create API tokens with the requested lifetime.
 
