@@ -14,7 +14,7 @@ if [ "$TAILSCALE" = true ]; then
   echo
   t3 pair --tailscale --ttl 10m --label "Paired from Coder"
   echo
-  echo "If the note above says the HTTPS endpoint has not answered, you can ignore it. The workspace cannot reach its own tailnet address, but your devices can."
+  echo "If the note above says the HTTPS endpoint has not answered and Tailscale uses userspace networking, you can ignore it. The workspace cannot reach its own tailnet address, but your devices can."
 else
   echo "Pair the T3 Code desktop app over Coder Connect (Coder Desktop)."
   echo "Open this pairing URL in the T3 Code desktop app within 10 minutes:"
@@ -23,7 +23,7 @@ else
     --base-url "http://$WORKSPACE_NAME.coder:$PORT"
   echo
   echo "If your Coder deployment uses a different Coder Connect hostname suffix, replace .coder in the URL."
-  echo "For the mobile app, use T3 Connect or enable Tailscale in this module."
+  echo "For the mobile app, use T3 Connect or Tailscale. See the module README."
 fi
 
 echo

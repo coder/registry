@@ -13,7 +13,6 @@ SERVER_SLUG='${SERVER_SLUG}'
 WORKSPACE_NAME='${WORKSPACE_NAME}'
 OWNER_NAME='${OWNER_NAME}'
 FOLDER=$(printf '%s' '${base64encode(FOLDER)}' | base64 -d)
-TAILSCALE_HOSTNAME=$(printf '%s' '${base64encode(TAILSCALE_HOSTNAME)}' | base64 -d)
 
 # Written by the install script: sets T3CODE_HOME and puts the module's bin
 # directory on PATH.
@@ -49,39 +48,15 @@ wait_for_url() {
 
 serve_args=(serve --no-browser --host 127.0.0.1 --port "$PORT")
 
+# Tailscale itself is managed outside this module. A Tailscale problem must
+# not keep T3 Code from starting, because the dashboard app and Coder Connect
+# do not need Tailscale.
 if [ "$TAILSCALE" = true ]; then
-  ts_socket="$MODULE_DIR/tailscale/tailscaled.sock"
-  if ! tailscale status > /dev/null 2>&1; then
-    # Userspace networking needs no TUN device or root, which most
-    # container workspaces lack. Tailscale Serve still accepts tailnet
-    # connections and forwards them to T3 Code on loopback.
-    nohup tailscaled --tun=userspace-networking \
-      --statedir="$MODULE_DIR/tailscale/state" \
-      --socket="$ts_socket" \
-      > "$LOG_DIR/tailscaled.log" 2>&1 < /dev/null &
-    for ((attempt = 0; attempt < 30; attempt++)); do
-      [ -S "$ts_socket" ] && break
-      sleep 1
-    done
-  fi
-  # A Tailscale failure must not keep T3 Code from starting, because the
-  # dashboard app and Coder Connect do not need Tailscale.
-  tailscale_ready=true
-  backend=$(tailscale status --json 2> /dev/null | sed -n 's/^ *"BackendState": *"\([A-Za-z]*\)".*/\1/p' | head -n 1)
-  if [ "$backend" != Running ]; then
-    if [ -z "$${CODER_T3_TAILSCALE_AUTH_KEY:-}" ]; then
-      echo "Warning: Tailscale is not signed in and CODER_T3_TAILSCALE_AUTH_KEY is empty. Starting T3 Code without Tailscale." >&2
-      tailscale_ready=false
-    else
-      echo "Signing in to Tailscale as $TAILSCALE_HOSTNAME..."
-      if ! tailscale up --auth-key="$CODER_T3_TAILSCALE_AUTH_KEY" --hostname="$TAILSCALE_HOSTNAME" --timeout=60s; then
-        echo "Warning: Tailscale sign-in failed, so T3 Code starts without Tailscale. A one-time auth key stops working once Tailscale removes this workspace's ephemeral node; use a reusable key. See $LOG_DIR/tailscaled.log" >&2
-        tailscale_ready=false
-      fi
-    fi
-  fi
-  if [ "$tailscale_ready" = true ]; then
+  backend=$(tailscale status --json 2> /dev/null | sed -n 's/^ *"BackendState": *"\([A-Za-z]*\)".*/\1/p' | head -n 1 || true)
+  if [ "$backend" = Running ]; then
     serve_args+=(--tailscale-serve)
+  else
+    echo "Warning: tailscale = true, but Tailscale is not running in this workspace. Starting T3 Code without Tailscale." >&2
   fi
 fi
 

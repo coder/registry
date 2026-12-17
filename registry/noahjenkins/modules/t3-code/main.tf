@@ -135,34 +135,10 @@ variable "connect_app" {
   default     = false
 }
 
-variable "tailscale_auth_key" {
-  description = "A Tailscale auth key. When set, the module runs a rootless Tailscale node and publishes T3 Code to your tailnet with Tailscale Serve. Use a reusable, ephemeral, pre-approved key."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "tailscale_hostname" {
-  description = "The tailnet hostname of this workspace. Defaults to '<workspace>-<owner>'."
-  type        = string
-  default     = ""
-}
-
-variable "tailscale_version" {
-  description = "The Tailscale release to install when tailscale_auth_key is set."
-  type        = string
-  default     = "1.106.5"
-}
-
-variable "tailscale_download_url" {
-  description = "The base URL of Tailscale downloads. The module fetches '<url>/tailscale_<version>_<arch>.tgz' and its '.sha256' file. Point it at a mirror for restricted networks."
-  type        = string
-  default     = "https://pkgs.tailscale.com/stable"
-
-  validation {
-    condition     = can(regex("^https?://", var.tailscale_download_url))
-    error_message = "tailscale_download_url must be an http or https URL."
-  }
+variable "tailscale" {
+  description = "Whether to publish T3 Code to your tailnet with Tailscale Serve, so the T3 Code mobile app can pair with a QR code. Requires a Tailscale node that runs in the workspace, such as one from the dy-ma/tailscale module, with the workspace user as its operator."
+  type        = bool
+  default     = false
 }
 
 variable "pre_install_script" {
@@ -184,43 +160,31 @@ data "coder_workspace_owner" "me" {}
 locals {
   module_directory = "$HOME/.coder-modules/noahjenkins/t3-code"
   server_slug      = "${var.slug}-server"
-  # Whether a key is set is not secret, and keeping it sensitive would make
-  # every script, and the scripts output, sensitive.
-  tailscale = nonsensitive(var.tailscale_auth_key != "")
-  tailscale_hostname = (
-    var.tailscale_hostname != ""
-    ? var.tailscale_hostname
-    : lower("${data.coder_workspace.me.name}-${data.coder_workspace_owner.me.name}")
-  )
 
   pair_script = templatefile("${path.module}/scripts/pair.sh.tftpl", {
     PORT           = var.port
-    TAILSCALE      = tostring(local.tailscale)
+    TAILSCALE      = tostring(var.tailscale)
     WORKSPACE_NAME = lower(data.coder_workspace.me.name)
   })
   install_script = templatefile("${path.module}/scripts/install.sh.tftpl", {
-    INSTALL_T3        = tostring(var.install_t3)
-    T3_VERSION        = var.t3_version
-    TAILSCALE         = tostring(local.tailscale)
-    TAILSCALE_VERSION = var.tailscale_version
-    T3_DOWNLOAD_URL   = trimsuffix(var.t3_download_url, "/")
-    TS_DOWNLOAD_URL   = trimsuffix(var.tailscale_download_url, "/")
-    T3_HOME           = var.data_dir
-    LAUNCHER_SCRIPT   = file("${path.module}/scripts/launcher.py")
-    PAIR_SCRIPT       = local.pair_script
-    CONNECT_SCRIPT    = file("${path.module}/scripts/connect.sh")
+    INSTALL_T3      = tostring(var.install_t3)
+    T3_VERSION      = var.t3_version
+    T3_DOWNLOAD_URL = trimsuffix(var.t3_download_url, "/")
+    T3_HOME         = var.data_dir
+    LAUNCHER_SCRIPT = file("${path.module}/scripts/launcher.py")
+    PAIR_SCRIPT     = local.pair_script
+    CONNECT_SCRIPT  = file("${path.module}/scripts/connect.sh")
   })
   start_script = templatefile("${path.module}/scripts/start.sh.tftpl", {
-    PORT               = var.port
-    LAUNCHER_PORT      = var.launcher_port
-    WEB_APP            = tostring(var.web_app)
-    TAILSCALE          = tostring(local.tailscale)
-    LAUNCHER_SLUG      = var.slug
-    SERVER_SLUG        = local.server_slug
-    WORKSPACE_NAME     = lower(data.coder_workspace.me.name)
-    OWNER_NAME         = lower(data.coder_workspace_owner.me.name)
-    FOLDER             = var.folder
-    TAILSCALE_HOSTNAME = local.tailscale_hostname
+    PORT           = var.port
+    LAUNCHER_PORT  = var.launcher_port
+    WEB_APP        = tostring(var.web_app)
+    TAILSCALE      = tostring(var.tailscale)
+    LAUNCHER_SLUG  = var.slug
+    SERVER_SLUG    = local.server_slug
+    WORKSPACE_NAME = lower(data.coder_workspace.me.name)
+    OWNER_NAME     = lower(data.coder_workspace_owner.me.name)
+    FOLDER         = var.folder
   })
 }
 
@@ -229,14 +193,6 @@ resource "coder_env" "t3code_home" {
   agent_id = var.agent_id
   name     = "T3CODE_HOME"
   value    = var.data_dir
-}
-
-# Passed through the environment so the key is never rendered into a script.
-resource "coder_env" "tailscale_auth_key" {
-  count    = local.tailscale ? 1 : 0
-  agent_id = var.agent_id
-  name     = "CODER_T3_TAILSCALE_AUTH_KEY"
-  value    = var.tailscale_auth_key
 }
 
 module "coder_utils" {

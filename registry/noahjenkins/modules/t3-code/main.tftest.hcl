@@ -26,7 +26,7 @@ run "defaults" {
   }
 
   assert {
-    condition     = length(coder_env.tailscale_auth_key) == 0 && length(coder_env.t3code_home) == 0
+    condition     = length(coder_env.t3code_home) == 0
     error_message = "No environment variables are set by default."
   }
 
@@ -75,18 +75,8 @@ run "tailscale" {
   command = plan
 
   variables {
-    agent_id           = "foo"
-    tailscale_auth_key = "tskey-auth-example"
-  }
-
-  assert {
-    condition     = length(coder_env.tailscale_auth_key) == 1 && coder_env.tailscale_auth_key[0].name == "CODER_T3_TAILSCALE_AUTH_KEY"
-    error_message = "The auth key must reach the workspace through the environment."
-  }
-
-  assert {
-    condition     = !strcontains(local.start_script, "tskey-auth-example") && !strcontains(local.install_script, "tskey-auth-example")
-    error_message = "The auth key must not be rendered into a script."
+    agent_id  = "foo"
+    tailscale = true
   }
 
   assert {

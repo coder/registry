@@ -51,36 +51,60 @@ Both apps are shared with the workspace owner only. Anyone who can open T3 Code 
 T3 Code listens on `127.0.0.1` only. Choose how other devices reach it:
 
 - **Coder Connect**: With [Coder Desktop](https://coder.com/docs/user-guides/desktop), every workspace port is reachable at `<workspace>.coder:<port>`, so the desktop app can connect to `http://<workspace>.coder:3773`. The **T3 Code: Pair Device** app prints a pairing URL for that address. Coder Desktop has no mobile app.
-- **Tailscale**: Set `tailscale_auth_key` and the module runs a rootless Tailscale node that needs no TUN device or root, then publishes T3 Code with Tailscale Serve. **T3 Code: Pair Device** then shows a QR code that the mobile app can scan. Your tailnet must have [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) enabled.
+- **Tailscale**: Join the workspace to your tailnet, for example with the [Tailscale module](https://registry.coder.com/modules/dy-ma/tailscale), and set `tailscale = true`. T3 Code then publishes itself with Tailscale Serve, and **T3 Code: Pair Device** shows a QR code that the mobile app can scan.
 - **T3 Connect**: Set `connect_app = true` and open **T3 Code: T3 Connect** to sign the workspace in to your T3 account with a device code.
 
 ### Tailscale
 
-Each user joins their own tailnet, so ask for the auth key as a workspace parameter. Create a [reusable, ephemeral, pre-approved auth key](https://tailscale.com/kb/1085/auth-keys). Ephemeral nodes are removed after the workspace stops, and a one-time key cannot sign the workspace in again after that.
+This module does not install or run Tailscale. With `tailscale = true`, T3 Code publishes itself with Tailscale Serve through the Tailscale node that already runs in the workspace. If Tailscale is not running when T3 Code starts, T3 Code starts without it.
+
+The node needs:
+
+- The workspace user as its [operator](https://tailscale.com/kb/1080/cli#up), because T3 Code runs `tailscale serve` as that user.
+- [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) enabled in your tailnet.
+
+The example below uses the [Tailscale module](https://registry.coder.com/modules/dy-ma/tailscale), which needs `sudo` in the workspace. Each user joins their own tailnet, so it asks for the auth key as a workspace parameter. T3 Code's `pre_install_script` waits for the Tailscale module's scripts, so T3 Code starts after Tailscale is up.
 
 ```tf
 data "coder_parameter" "tailscale_auth_key" {
   name         = "tailscale_auth_key"
   display_name = "Tailscale auth key"
-  description  = "Optional. A reusable, ephemeral, pre-approved key for the T3 Code mobile and desktop apps."
+  description  = "A reusable, ephemeral, pre-approved key for the T3 Code mobile and desktop apps."
   type         = "string"
-  default      = ""
   mutable      = true
   styling      = jsonencode({ mask_input = true })
 }
 
+module "tailscale" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/dy-ma/tailscale/coder"
+  version  = "1.0.1"
+  agent_id = coder_agent.main.id
+  auth_key = data.coder_parameter.tailscale_auth_key.value
+  # The workspace's Linux user, so T3 Code can run `tailscale serve`.
+  extra_flags = "--operator=coder"
+}
+
 module "t3-code" {
-  count              = data.coder_workspace.me.start_count
-  source             = "registry.coder.com/noahjenkins/t3-code/coder"
-  version            = "1.0.0"
-  agent_id           = coder_agent.main.id
-  tailscale_auth_key = data.coder_parameter.tailscale_auth_key.value
+  count     = data.coder_workspace.me.start_count
+  source    = "registry.coder.com/noahjenkins/t3-code/coder"
+  version   = "1.0.0"
+  agent_id  = coder_agent.main.id
+  tailscale = true
+
+  pre_install_script = <<-EOT
+    #!/usr/bin/env bash
+    set -euo pipefail
+    coder exp sync want t3-code-after-tailscale ${join(" ", module.tailscale[0].scripts)}
+    coder exp sync start t3-code-after-tailscale
+    coder exp sync complete t3-code-after-tailscale
+  EOT
 }
 ```
 
-Coder stores parameter values in its database, where template administrators can read them. The module passes the key to the workspace in the `CODER_T3_TAILSCALE_AUTH_KEY` environment variable, so any process in the workspace can read it. To limit what a leaked key can do, create it with a tag and an expiry. Under a policy like the one below, a node with the tag can only receive connections from your devices. When the key expires, enter a new one in the workspace parameter.
+Create a [reusable, ephemeral, pre-approved auth key](https://tailscale.com/kb/1085/auth-keys) with a tag and an expiry. The Tailscale module advertises `tag:coder-workspace` by default, and ephemeral nodes are removed after the workspace stops, so a one-time key cannot sign the workspace in again.
 
-Your tailnet policy must let your devices reach the workspace on port 443. Tailscale's default policy allows this between a user's own devices. If your policy restricts traffic, create the auth key with a tag such as `tag:coder-workspace`, and grant your devices access to that tag:
+Your tailnet policy must let your devices reach the workspace on port 443. Grant your devices access to the tag:
 
 ```json
 {
@@ -97,9 +121,7 @@ Your tailnet policy must let your devices reach the workspace on port 443. Tails
 }
 ```
 
-A tag keeps the grant working when a new ephemeral node replaces the old one with a different address. In a tailnet shared by several people, this grant lets every member reach every tagged workspace, although T3 Code still requires a pairing code. Without a matching grant, the apps report that the environment endpoint timed out, and `tailscaled.log` shows `Drop: ... no rules matched`.
-
-The node is named `<workspace>-<owner>` unless you set `tailscale_hostname`. If Tailscale cannot sign in, T3 Code still starts without it. Do not enable this if the workspace image already runs `tailscaled`.
+A tag keeps the grant working when a new ephemeral node replaces the old one with a different address. In a tailnet shared by several people, this grant lets every member reach every tagged workspace, although T3 Code still requires a pairing code. Without a matching grant, the apps report that the environment endpoint timed out, and the Tailscale daemon's log shows `Drop: ... no rules matched`.
 
 ### T3 Connect
 
@@ -129,7 +151,7 @@ module "t3-code" {
 
 ### Use T3 Code from the workspace image
 
-Set `install_t3 = false` when the image already has a `t3` on PATH, for example from `npm install -g t3`. The module then downloads nothing unless Tailscale is enabled.
+Set `install_t3 = false` when the image already has a `t3` on PATH, for example from `npm install -g t3`. The module then downloads nothing.
 
 ```tf
 module "t3-code" {
@@ -143,17 +165,16 @@ module "t3-code" {
 
 ### Download from a mirror
 
-Point the downloads at an internal mirror that copies the release files with the same names. A mirror needs a pinned `t3_version`.
+Point the download at an internal mirror that copies the release files with the same names. A mirror needs a pinned `t3_version`.
 
 ```tf
 module "t3-code" {
-  count                  = data.coder_workspace.me.start_count
-  source                 = "registry.coder.com/noahjenkins/t3-code/coder"
-  version                = "1.0.0"
-  agent_id               = coder_agent.main.id
-  t3_version             = "0.1.16"
-  t3_download_url        = "https://artifacts.example.com/t3code/releases/download"
-  tailscale_download_url = "https://artifacts.example.com/tailscale/stable"
+  count           = data.coder_workspace.me.start_count
+  source          = "registry.coder.com/noahjenkins/t3-code/coder"
+  version         = "1.0.0"
+  agent_id        = coder_agent.main.id
+  t3_version      = "0.1.16"
+  t3_download_url = "https://artifacts.example.com/t3code/releases/download"
 }
 ```
 
@@ -175,15 +196,13 @@ module "t3-code" {
 
 The module contacts these endpoints from the workspace:
 
-| Endpoint                                                                 | When                                                             | Purpose                                                                               |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `github.com` and GitHub's release asset hosts                            | Install, unless `install_t3 = false` or `t3_download_url` is set | T3 Code release and `SHA256SUMS`                                                      |
-| `pkgs.tailscale.com`                                                     | Install, with Tailscale, unless `tailscale_download_url` is set  | Tailscale release and checksum                                                        |
-| `controlplane.tailscale.com`, Tailscale DERP relays, `log.tailscale.com` | Runtime, with Tailscale                                          | Tailnet coordination, relayed traffic, and Tailscale's client logs                    |
-| Let's Encrypt, through Tailscale                                         | Runtime, with Tailscale                                          | The HTTPS certificate for Tailscale Serve                                             |
-| `accounts.t3.codes`, `relay.t3.codes`                                    | Runtime, after signing in to T3 Connect                          | T3 Connect sign-in and relay                                                          |
-| `raw.githubusercontent.com`                                              | Runtime                                                          | T3 Code's agent compatibility manifest                                                |
-| `ingest.t3.codes`                                                        | Runtime                                                          | T3 Code's usage telemetry, controlled by T3 Code's `T3CODE_TELEMETRY_ENABLED` setting |
+| Endpoint                                      | When                                                             | Purpose                                                                               |
+| --------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `github.com` and GitHub's release asset hosts | Install, unless `install_t3 = false` or `t3_download_url` is set | T3 Code release and `SHA256SUMS`                                                      |
+| Let's Encrypt, through Tailscale              | Runtime, with `tailscale = true`                                 | The HTTPS certificate for Tailscale Serve                                             |
+| `accounts.t3.codes`, `relay.t3.codes`         | Runtime, after signing in to T3 Connect                          | T3 Connect sign-in and relay                                                          |
+| `raw.githubusercontent.com`                   | Runtime                                                          | T3 Code's agent compatibility manifest                                                |
+| `ingest.t3.codes`                             | Runtime                                                          | T3 Code's usage telemetry, controlled by T3 Code's `T3CODE_TELEMETRY_ENABLED` setting |
 
 The agents that T3 Code runs also contact their own model providers. The dashboard app and Coder Connect only use the connection between the workspace and Coder. In an air-gapped workspace, set `install_t3 = false` or use a mirror, and leave Tailscale and T3 Connect off.
 
@@ -196,6 +215,5 @@ Logs are in `~/.coder-modules/noahjenkins/t3-code/logs/`:
 - `install.log` and `start.log`: the module's scripts.
 - `t3.log`: the T3 Code server. It is readable only by the workspace user because T3 Code prints a pairing token at startup.
 - `launcher.log`: the dashboard app's launcher.
-- `tailscaled.log`: the Tailscale node, when enabled.
 
 Traffic through Tailscale or T3 Connect does not pass through Coder, so Coder may consider the workspace idle and stop it on schedule while you use the desktop or mobile app.

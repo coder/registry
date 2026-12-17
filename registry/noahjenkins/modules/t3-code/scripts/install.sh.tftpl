@@ -4,10 +4,7 @@ set -euo pipefail
 MODULE_DIR="$HOME/.coder-modules/noahjenkins/t3-code"
 INSTALL_T3='${INSTALL_T3}'
 T3_VERSION='${T3_VERSION}'
-TAILSCALE='${TAILSCALE}'
-TAILSCALE_VERSION='${TAILSCALE_VERSION}'
 T3_DOWNLOAD_URL='${T3_DOWNLOAD_URL}'
-TS_DOWNLOAD_URL='${TS_DOWNLOAD_URL}'
 T3_HOME=$(printf '%s' '${base64encode(T3_HOME)}' | base64 -d)
 
 case "$T3_HOME" in
@@ -40,8 +37,8 @@ sha256() {
 
 platform="$(uname -s) $(uname -m)"
 case "$platform" in
-  "Linux x86_64" | "Linux amd64") T3_PLATFORM=linux-x64 TAILSCALE_ARCH=amd64 ;;
-  "Linux aarch64" | "Linux arm64") T3_PLATFORM=linux-arm64 TAILSCALE_ARCH=arm64 ;;
+  "Linux x86_64" | "Linux amd64") T3_PLATFORM=linux-x64 ;;
+  "Linux aarch64" | "Linux arm64") T3_PLATFORM=linux-arm64 ;;
   *)
     echo "T3 Code has no build for $platform. Supported: Linux x86_64 and arm64." >&2
     exit 1
@@ -118,34 +115,6 @@ fi
 if ! command -v t3 > /dev/null 2>&1 && [ ! -e "$HOME/.local/bin/t3" ]; then
   mkdir -p "$HOME/.local/bin"
   ln -s "$MODULE_DIR/bin/t3" "$HOME/.local/bin/t3"
-fi
-
-if [ "$TAILSCALE" = true ]; then
-  ts_dir="$MODULE_DIR/tailscale/$TAILSCALE_VERSION"
-  if [ ! -x "$ts_dir/tailscaled" ]; then
-    echo "Downloading Tailscale $TAILSCALE_VERSION..."
-    ts_archive="tailscale_$${TAILSCALE_VERSION}_$${TAILSCALE_ARCH}.tgz"
-    ts_staging=$(mktemp -d "$MODULE_DIR/tailscale.staging-XXXXXX")
-    fetch "$TS_DOWNLOAD_URL/$ts_archive" "$ts_staging/$ts_archive"
-    fetch "$TS_DOWNLOAD_URL/$ts_archive.sha256" "$ts_staging/$ts_archive.sha256"
-    if [ "$(sha256 "$ts_staging/$ts_archive")" != "$(tr -d '[:space:]' < "$ts_staging/$ts_archive.sha256")" ]; then
-      echo "Checksum mismatch for $ts_archive." >&2
-      rm -rf "$ts_staging"
-      exit 1
-    fi
-    mkdir -p "$ts_dir"
-    tar -xzf "$ts_staging/$ts_archive" -C "$ts_dir" --strip-components=1
-    rm -rf "$ts_staging"
-  fi
-  # T3 Code runs `tailscale` from PATH and cannot pass it a socket, and the
-  # tailscale CLI reads no socket environment variable. The wrapper points
-  # it at the module's rootless tailscaled.
-  cat > "$MODULE_DIR/bin/tailscale" << EOF
-#!/usr/bin/env bash
-exec "$ts_dir/tailscale" --socket="$MODULE_DIR/tailscale/tailscaled.sock" "\$@"
-EOF
-  chmod +x "$MODULE_DIR/bin/tailscale"
-  ln -sfn "$ts_dir/tailscaled" "$MODULE_DIR/bin/tailscaled"
 fi
 
 printf '%s' '${base64encode(LAUNCHER_SCRIPT)}' | base64 -d > "$MODULE_DIR/scripts/launcher.py"
