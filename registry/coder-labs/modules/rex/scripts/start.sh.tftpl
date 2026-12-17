@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+SETUP_SKILL='${ARG_SETUP_SKILL}'
+SKILL_AGENTS='${ARG_SKILL_AGENTS}'
+RESTORE='${ARG_RESTORE}'
+WORKSPACE_HOST='${ARG_WORKSPACE_HOST}'
+PAIR_PHONE='${ARG_PAIR_PHONE}'
+
+export PATH="$${HOME}/.local/bin:$${PATH}"
+
+START_ARGS=()
+if [ "$${RESTORE}" != "true" ]; then
+  START_ARGS+=(--restore=false)
+fi
+STATE_DIR="$${XDG_STATE_HOME:-$${HOME}/.local/state}/rex"
+if [ "$${RESTORE}" = "true" ] && ! rex --autostart=false server status > /dev/null 2>&1 && [ -f "$${STATE_DIR}/machine-owner" ]; then
+  # Rex keys saved sessions by /etc/machine-id, which can change when a workspace container is
+  # recreated. A workspace's home volume belongs to that workspace, so take the saved sessions back
+  # instead of starting empty under machines/<key>.
+  rm -f "$${STATE_DIR}/machine-owner"
+fi
+# Containers have no systemd, and a server that a client starts exits after the last client leaves,
+# so start a persistent server here.
+rex server start $${START_ARGS[@]+"$${START_ARGS[@]}"}
+rex server status
+
+if [ "$${SETUP_SKILL}" = "true" ]; then
+  SKILL_ARGS=()
+  for agent in $${SKILL_AGENTS}; do
+    SKILL_ARGS+=(--agent "$${agent}")
+  done
+  rex skill setup $${SKILL_ARGS[@]+"$${SKILL_ARGS[@]}"} || echo "WARNING: rex skill setup failed. Run it again by hand with: rex skill setup"
+fi
+
+echo "Rex server is running. In Rex for Mac, add the remote host ssh://$${WORKSPACE_HOST} (after coder config-ssh)."
+if [ "$${PAIR_PHONE}" = "true" ]; then
+  echo "To use Rex on iPhone or iPad, open the Pair phone app in this workspace and scan its code."
+fi

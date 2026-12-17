@@ -4,25 +4,29 @@ terraform {
   required_providers {
     coder = {
       source  = "coder/coder"
-      version = ">= 2.5"
+      version = ">= 2.13"
     }
   }
 }
 
 variable "agent_id" {
-  type        = string
   description = "The ID of a Coder agent."
+  type        = string
 }
 
 variable "rex_version" {
-  type        = string
   description = "The Rex version to install. Use a version pinned by this module, or \"latest\" for the newest release on var.channel. Any other version needs download_url."
+  type        = string
   default     = "1.0.2-preview.3"
+  validation {
+    condition     = can(regex("^[0-9A-Za-z.+-]+$", var.rex_version))
+    error_message = "rex_version can only contain letters, digits, dots, plus signs, and dashes."
+  }
 }
 
 variable "channel" {
-  type        = string
   description = "The Rex release channel to use when rex_version is \"latest\"."
+  type        = string
   default     = "stable"
   validation {
     condition     = contains(["stable", "preview", "snapshot"], var.channel)
@@ -31,20 +35,20 @@ variable "channel" {
 }
 
 variable "download_url" {
-  type        = string
   description = "A URL to a rex-linux-<arch>.tar.gz archive, for example from an internal mirror. Overrides rex_version and channel."
+  type        = string
   default     = ""
 }
 
 variable "download_sha256" {
-  type        = string
   description = "The SHA-256 of the archive at download_url. When empty, the archive is not verified."
+  type        = string
   default     = ""
 }
 
 variable "skill_agents" {
-  type        = list(string)
   description = "The agents to set up with `rex skill setup` (claude, codex, opencode, pi). When empty, Rex sets up the agents it finds in the workspace."
+  type        = list(string)
   default     = []
   validation {
     condition     = alltrue([for a in var.skill_agents : contains(["claude", "codex", "opencode", "pi"], a)])
@@ -53,39 +57,59 @@ variable "skill_agents" {
 }
 
 variable "setup_skill" {
-  type        = bool
   description = "Run `rex skill setup`, so agent CLIs can use Rex and Claude Code resumes after a restart."
+  type        = bool
   default     = true
 }
 
 variable "restore" {
-  type        = bool
   description = "Restore the saved sessions when the Rex server starts."
+  type        = bool
   default     = true
 }
 
 variable "pair_phone" {
-  type        = bool
   description = "Add a Pair phone app that runs `rex pair` in the web terminal, so Rex for iPhone and iPad can pair with the workspace through Rex's relays. Needs a Rex build with pairing (1.0.2-preview.3 or later)."
+  type        = bool
   default     = true
 }
 
 variable "order" {
-  type        = number
   description = "The order of the Pair phone app in the workspace UI."
+  type        = number
   default     = null
 }
 
 variable "group" {
-  type        = string
   description = "The group of the Pair phone app in the workspace UI."
+  type        = string
   default     = null
 }
 
-data "coder_workspace" "me" {}
+variable "pre_install_script" {
+  description = "A script to run before Rex is installed."
+  type        = string
+  default     = null
+}
+
+variable "post_install_script" {
+  description = "A script to run after Rex is installed, before the Rex server starts."
+  type        = string
+  default     = null
+}
+
+data "coder_workspace" "me" {
+  lifecycle {
+    precondition {
+      condition     = var.download_url != "" || var.rex_version == "latest" || contains(keys(local.pinned), var.rex_version)
+      error_message = "rex_version \"${var.rex_version}\" is not pinned by this module. Use \"latest\", a pinned version (${join(", ", keys(local.pinned))}), or set download_url."
+    }
+  }
+}
 
 locals {
-  icon = "/icon/rex.svg"
+  icon       = "/icon/rex.svg"
+  module_dir = "$HOME/.coder-modules/coder-labs/rex"
   # Release commits and archive checksums from https://blob.superlogical.com/api/releases/rex/<channel>.
   pinned = {
     "1.0.2-preview.3" = {
@@ -112,34 +136,44 @@ locals {
     }
   }
   pinned_release = lookup(local.pinned, var.rex_version, null)
+  # With a mirror the build is unknown, so let it pair. The stable channel has no release with
+  # pairing yet (1.0.1); change this when Superlogical ships 1.0.2 as stable.
+  can_pair = (
+    var.download_url != "" ? true :
+    local.pinned_release != null ? local.pinned_release.pairing :
+    var.channel != "stable"
+  )
+
+  install_script = templatefile("${path.module}/scripts/install.sh.tftpl", {
+    ARG_VERSION         = var.rex_version
+    ARG_CHANNEL         = var.channel
+    ARG_PINNED_CHANNEL  = local.pinned_release == null ? "" : local.pinned_release.channel
+    ARG_PINNED_COMMIT   = local.pinned_release == null ? "" : local.pinned_release.commit
+    ARG_PINNED_SHA256   = local.pinned_release == null ? "" : join(" ", [for k, v in local.pinned_release.sha256 : "${k}=${v}"])
+    ARG_DOWNLOAD_URL    = base64encode(var.download_url)
+    ARG_DOWNLOAD_SHA256 = base64encode(var.download_sha256)
+  })
+  start_script = templatefile("${path.module}/scripts/start.sh.tftpl", {
+    ARG_SETUP_SKILL    = tostring(var.setup_skill)
+    ARG_SKILL_AGENTS   = join(" ", var.skill_agents)
+    ARG_RESTORE        = tostring(var.restore)
+    ARG_WORKSPACE_HOST = "${data.coder_workspace.me.name}.coder"
+    ARG_PAIR_PHONE     = tostring(var.pair_phone)
+  })
 }
 
-resource "coder_script" "rex" {
-  agent_id     = var.agent_id
-  display_name = "Rex"
-  icon         = local.icon
-  script = templatefile("${path.module}/run.sh", {
-    VERSION         = var.rex_version,
-    CHANNEL         = var.channel,
-    PINNED_CHANNEL  = local.pinned_release == null ? "" : local.pinned_release.channel,
-    PINNED_COMMIT   = local.pinned_release == null ? "" : local.pinned_release.commit,
-    PINNED_SHA256   = local.pinned_release == null ? "" : join(" ", [for k, v in local.pinned_release.sha256 : "${k}=${v}"]),
-    DOWNLOAD_URL    = var.download_url,
-    DOWNLOAD_SHA256 = var.download_sha256,
-    SETUP_SKILL     = var.setup_skill,
-    SKILL_AGENTS    = join(" ", var.skill_agents),
-    RESTORE         = var.restore,
-    WORKSPACE_HOST  = "${data.coder_workspace.me.name}.coder",
-    PAIR_PHONE      = var.pair_phone,
-  })
-  run_on_start = true
+module "coder_utils" {
+  source  = "registry.coder.com/coder/coder-utils/coder"
+  version = "0.0.3"
 
-  lifecycle {
-    precondition {
-      condition     = var.download_url != "" || var.rex_version == "latest" || local.pinned_release != null
-      error_message = "rex_version \"${var.rex_version}\" is not pinned by this module. Use \"latest\", a pinned version (${join(", ", keys(local.pinned))}), or set download_url."
-    }
-  }
+  agent_id            = var.agent_id
+  module_directory    = local.module_dir
+  display_name_prefix = "Rex"
+  icon                = local.icon
+  pre_install_script  = var.pre_install_script
+  install_script      = local.install_script
+  post_install_script = var.post_install_script
+  start_script        = local.start_script
 }
 
 resource "coder_app" "pair_phone" {
@@ -155,8 +189,13 @@ resource "coder_app" "pair_phone" {
 
   lifecycle {
     precondition {
-      condition     = local.pinned_release == null || try(local.pinned_release.pairing, false)
-      error_message = "Rex ${var.rex_version} cannot pair a phone. Use rex_version \"1.0.2-preview.3\" or later, or set pair_phone = false."
+      condition     = local.can_pair
+      error_message = "This Rex build cannot pair a phone. Use rex_version \"1.0.2-preview.3\" or later (or channel \"preview\" with \"latest\"), or set pair_phone = false."
     }
   }
+}
+
+output "scripts" {
+  description = "Ordered list of coder exp sync names for the coder_script resources this module creates, in run order (pre_install, install, post_install, start). Scripts that were not configured are absent from the list."
+  value       = module.coder_utils.scripts
 }

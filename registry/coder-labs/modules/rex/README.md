@@ -56,9 +56,11 @@ The module links `rex` into the directory that Coder adds to the `PATH` of every
 
 When the workspace starts, the module:
 
-1. Installs a pinned `rex` into `~/.local/bin` and checks its SHA-256. It needs no root, and it picks the musl build on Alpine.
+1. Installs a pinned `rex` under `~/.coder-modules/coder-labs/rex`, links it into `~/.local/bin`, and checks its SHA-256. It needs no root, and it picks the musl build on Alpine.
 2. Starts a persistent Rex server (`rex server start`). Containers have no systemd, so the module starts the server, not a service.
 3. Runs `rex skill setup`, so Claude Code and the other agent CLIs in the workspace can use Rex, and Claude Code resumes after a restart.
+
+The install and start logs are in `~/.coder-modules/coder-labs/rex/logs`. The module uses [`coder-utils`](https://registry.coder.com/modules/coder/coder-utils), so you can add your own `pre_install_script` and `post_install_script`, and order other scripts after Rex with its `scripts` output.
 
 ## Sessions after a restart
 
@@ -80,7 +82,7 @@ module "rex" {
 }
 ```
 
-Place the module after the agent modules, so their config exists when `rex skill setup` runs.
+`rex skill setup` sets up the agents that are installed when the workspace starts. If you install an agent CLI later, run `rex skill setup` again.
 
 ### Mac only, on the stable release
 

@@ -1,10 +1,75 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import {
-  executeScriptInContainer,
+  execContainer,
+  readFileContainer,
+  removeContainer,
+  runContainer,
   runTerraformApply,
   runTerraformInit,
   testRequiredVariables,
+  writeExecutable,
+  type TerraformState,
 } from "~test";
+
+const scriptsOf = (state: TerraformState): Record<string, string> => {
+  const scripts: Record<string, string> = {};
+  for (const resource of state.resources) {
+    if (resource.type !== "coder_script") continue;
+    for (const instance of resource.instances) {
+      const attrs = instance.attributes as Record<string, string>;
+      scripts[attrs.display_name] = attrs.script;
+    }
+  }
+  return scripts;
+};
+
+let containers: string[] = [];
+afterEach(async () => {
+  for (const id of containers) await removeContainer(id);
+  containers = [];
+}, 30000);
+
+// Runs the module's install and start scripts in a container, in the order coder-utils enforces.
+const runModule = async (
+  vars: Record<string, string>,
+  image: string,
+  setup: string,
+) => {
+  const state = await runTerraformApply(import.meta.dir, {
+    agent_id: "foo",
+    ...vars,
+  });
+  const scripts = scriptsOf(state);
+  const id = await runContainer(image);
+  containers.push(id);
+  const prep = await execContainer(id, ["sh", "-c", setup]);
+  expect(prep.exitCode).toBe(0);
+  // coder-utils orders the scripts with `coder exp sync`.
+  await writeExecutable({
+    containerId: id,
+    filePath: "/usr/bin/coder",
+    content: "#!/bin/sh\nexit 0\n",
+  });
+  let stdout = "";
+  for (const name of ["Rex: Install Script", "Rex: Start Script"]) {
+    expect(scripts[name]).toBeDefined();
+    await writeExecutable({
+      containerId: id,
+      filePath: "/tmp/script.sh",
+      content: scripts[name],
+    });
+    const out = await execContainer(id, ["bash", "/tmp/script.sh"]);
+    stdout += out.stdout;
+    if (out.exitCode !== 0) {
+      console.log(out.stdout, out.stderr);
+      throw new Error(`${name} exited ${out.exitCode}`);
+    }
+  }
+  return { id, stdout };
+};
+
+const debian =
+  "apt-get update -qq && apt-get install -y -qq curl ca-certificates > /dev/null";
 
 describe("rex", async () => {
   await runTerraformInit(import.meta.dir);
@@ -14,58 +79,46 @@ describe("rex", async () => {
   });
 
   it("installs the pinned release and starts the server on glibc", async () => {
-    const state = await runTerraformApply(import.meta.dir, {
-      agent_id: "foo",
-      skill_agents: '["claude"]',
-    });
-    const output = await executeScriptInContainer(
-      state,
+    const { id, stdout } = await runModule(
+      { skill_agents: '["claude"]' },
       "debian:bookworm-slim",
-      "bash",
-      "apt-get update -qq && apt-get install -y -qq curl ca-certificates > /dev/null",
+      debian,
     );
-    const stdout = output.stdout.join("\n");
-    expect(output.exitCode).toBe(0);
     expect(stdout).toContain("Checksum verified.");
     expect(stdout).toContain("rex 1.0.2-preview.3");
     expect(stdout).toContain("Rex server is running.");
+    expect(stdout).toContain("open the Pair phone app");
+    const log = await readFileContainer(
+      id,
+      "/root/.coder-modules/coder-labs/rex/logs/install.log",
+    );
+    expect(log).toContain("Checksum verified.");
   }, 120000);
 
   it("installs the musl build on Alpine", async () => {
-    const state = await runTerraformApply(import.meta.dir, {
-      agent_id: "foo",
-      setup_skill: "false",
-    });
-    const output = await executeScriptInContainer(
-      state,
+    const { stdout } = await runModule(
+      { setup_skill: "false" },
       "bash:5",
-      "bash",
       "apk add -q curl",
     );
-    const stdout = output.stdout.join("\n");
-    expect(output.exitCode).toBe(0);
     expect(stdout).toContain("(amd64-musl)");
     expect(stdout).toContain("rex 1.0.2-preview.3");
   }, 120000);
 
   it("takes back saved sessions when the machine ID changes", async () => {
-    const state = await runTerraformApply(import.meta.dir, {
-      agent_id: "foo",
-      setup_skill: "false",
-    });
+    const stale = "00000000000000000000000000000000";
     // A saved session from an earlier container with another machine ID.
-    const before = [
-      "apt-get update -qq && apt-get install -y -qq curl ca-certificates > /dev/null",
-      "mkdir -p /root/.local/state/rex",
-      "echo 00000000000000000000000000000000 > /root/.local/state/rex/machine-owner",
-    ].join(" && ");
-    const output = await executeScriptInContainer(
-      state,
+    const { id, stdout } = await runModule(
+      { setup_skill: "false" },
       "debian:bookworm-slim",
-      "bash",
-      before,
+      `${debian} && mkdir -p /root/.local/state/rex && echo ${stale} > /root/.local/state/rex/machine-owner`,
     );
-    expect(output.exitCode).toBe(0);
-    expect(output.stdout.join("\n")).toContain("Rex server is running.");
+    expect(stdout).toContain("Rex server is running.");
+    const owner = await execContainer(id, [
+      "sh",
+      "-c",
+      "cat /root/.local/state/rex/machine-owner 2>/dev/null || true",
+    ]);
+    expect(owner.stdout).not.toContain(stale);
   }, 120000);
 });

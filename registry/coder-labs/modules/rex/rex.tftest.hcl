@@ -6,18 +6,23 @@ run "pinned_version_by_default" {
   }
 
   assert {
-    condition     = strcontains(resource.coder_script.rex.script, "PINNED_COMMIT=\"b74a3a36ea94fa14b30a6891bec2f6f7016a647d\"")
+    condition     = strcontains(local.install_script, "PINNED_COMMIT='b74a3a36ea94fa14b30a6891bec2f6f7016a647d'")
     error_message = "The default install must use the pinned 1.0.2-preview.3 release commit"
   }
 
   assert {
-    condition     = strcontains(resource.coder_script.rex.script, "PINNED_CHANNEL=\"preview\"")
+    condition     = strcontains(local.install_script, "PINNED_CHANNEL='preview'")
     error_message = "The default install must download from the preview channel"
   }
 
   assert {
-    condition     = strcontains(resource.coder_script.rex.script, "amd64=b60c93aea4073f28208ea5fedc09d151e5b949c677b26930eb3b20ce37af6dd9")
+    condition     = strcontains(local.install_script, "amd64=b60c93aea4073f28208ea5fedc09d151e5b949c677b26930eb3b20ce37af6dd9")
     error_message = "The default install must verify the pinned amd64 checksum"
+  }
+
+  assert {
+    condition     = output.scripts == ["coder-labs-rex-install_script", "coder-labs-rex-start_script"]
+    error_message = "The module must install, then start the server, through coder-utils"
   }
 }
 
@@ -61,7 +66,7 @@ run "stable_release_without_pairing" {
   }
 
   assert {
-    condition     = strcontains(resource.coder_script.rex.script, "PINNED_CHANNEL=\"stable\"")
+    condition     = strcontains(local.install_script, "PINNED_CHANNEL='stable'")
     error_message = "1.0.1 must download from the stable channel"
   }
 }
@@ -77,6 +82,32 @@ run "rejects_pairing_on_a_release_without_it" {
   expect_failures = [resource.coder_app.pair_phone]
 }
 
+run "rejects_pairing_on_latest_stable" {
+  command = plan
+
+  variables {
+    agent_id    = "example-agent-id"
+    rex_version = "latest"
+  }
+
+  expect_failures = [resource.coder_app.pair_phone]
+}
+
+run "latest_preview_can_pair" {
+  command = plan
+
+  variables {
+    agent_id    = "example-agent-id"
+    rex_version = "latest"
+    channel     = "preview"
+  }
+
+  assert {
+    condition     = length(resource.coder_app.pair_phone) == 1
+    error_message = "latest on the preview channel must keep the Pair phone app"
+  }
+}
+
 run "skill_agents_are_passed" {
   command = plan
 
@@ -86,7 +117,7 @@ run "skill_agents_are_passed" {
   }
 
   assert {
-    condition     = strcontains(resource.coder_script.rex.script, "SKILL_AGENTS=\"claude codex\"")
+    condition     = strcontains(local.start_script, "SKILL_AGENTS='claude codex'")
     error_message = "skill_agents must reach rex skill setup"
   }
 }
@@ -102,15 +133,27 @@ run "rejects_unknown_skill_agent" {
   expect_failures = [var.skill_agents]
 }
 
+run "rejects_a_version_with_quotes" {
+  command = plan
+
+  variables {
+    agent_id    = "example-agent-id"
+    rex_version = "1.0.1'; rm -rf ~; '"
+  }
+
+  expect_failures = [var.rex_version]
+}
+
 run "rejects_unpinned_version_without_url" {
   command = plan
 
   variables {
     agent_id    = "example-agent-id"
     rex_version = "0.9.0"
+    pair_phone  = false
   }
 
-  expect_failures = [resource.coder_script.rex]
+  expect_failures = [data.coder_workspace.me]
 }
 
 run "unpinned_version_with_mirror_url" {
@@ -123,7 +166,7 @@ run "unpinned_version_with_mirror_url" {
   }
 
   assert {
-    condition     = strcontains(resource.coder_script.rex.script, "DOWNLOAD_URL=\"https://mirror.example.com/rex-linux-amd64.tar.gz\"")
+    condition     = strcontains(local.install_script, base64encode("https://mirror.example.com/rex-linux-amd64.tar.gz"))
     error_message = "download_url must reach the install script"
   }
 }

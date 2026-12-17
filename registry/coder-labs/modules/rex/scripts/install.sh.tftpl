@@ -2,22 +2,17 @@
 
 set -euo pipefail
 
-VERSION="${VERSION}"
-CHANNEL="${CHANNEL}"
-PINNED_CHANNEL="${PINNED_CHANNEL}"
-PINNED_COMMIT="${PINNED_COMMIT}"
-PINNED_SHA256="${PINNED_SHA256}"
-DOWNLOAD_URL="${DOWNLOAD_URL}"
-DOWNLOAD_SHA256="${DOWNLOAD_SHA256}"
-SETUP_SKILL="${SETUP_SKILL}"
-SKILL_AGENTS="${SKILL_AGENTS}"
-RESTORE="${RESTORE}"
-WORKSPACE_HOST="${WORKSPACE_HOST}"
-PAIR_PHONE="${PAIR_PHONE}"
+VERSION='${ARG_VERSION}'
+CHANNEL='${ARG_CHANNEL}'
+PINNED_CHANNEL='${ARG_PINNED_CHANNEL}'
+PINNED_COMMIT='${ARG_PINNED_COMMIT}'
+PINNED_SHA256='${ARG_PINNED_SHA256}'
+DOWNLOAD_URL=$(echo -n '${ARG_DOWNLOAD_URL}' | base64 -d)
+DOWNLOAD_SHA256=$(echo -n '${ARG_DOWNLOAD_SHA256}' | base64 -d)
 
 RELEASES_URL="https://blob.superlogical.com/api/releases/rex"
 DOWNLOADS_URL="https://blob.superlogical.com/download/rex"
-INSTALL_DIR="$${HOME}/.local/share/coder-rex"
+INSTALL_DIR="$${HOME}/.coder-modules/coder-labs/rex/bin"
 BIN_DIR="$${HOME}/.local/bin"
 REX_BIN="$${BIN_DIR}/rex"
 
@@ -129,35 +124,5 @@ fi
 if [ -n "$${CODER_SCRIPT_BIN_DIR:-}" ]; then
   ln -sf "$${REX_BIN}" "$${CODER_SCRIPT_BIN_DIR}/rex"
 fi
-export PATH="$${BIN_DIR}:$${PATH}"
 
-rex version | head -n1
-
-START_ARGS=()
-if [ "$${RESTORE}" != "true" ]; then
-  START_ARGS+=(--restore=false)
-fi
-STATE_DIR="$${XDG_STATE_HOME:-$${HOME}/.local/state}/rex"
-if [ "$${RESTORE}" = "true" ] && ! rex --autostart=false server status > /dev/null 2>&1 && [ -f "$${STATE_DIR}/machine-owner" ]; then
-  # Rex keys saved sessions by /etc/machine-id, which can change when a workspace container is
-  # recreated. A workspace's home volume belongs to that workspace, so take the saved sessions back
-  # instead of starting empty under machines/<key>.
-  rm -f "$${STATE_DIR}/machine-owner"
-fi
-# Containers have no systemd, and a server that a client starts exits after the last client leaves,
-# so start a persistent server here.
-rex server start $${START_ARGS[@]+"$${START_ARGS[@]}"}
-rex server status
-
-if [ "$${SETUP_SKILL}" = "true" ]; then
-  SKILL_ARGS=()
-  for agent in $${SKILL_AGENTS}; do
-    SKILL_ARGS+=(--agent "$${agent}")
-  done
-  rex skill setup $${SKILL_ARGS[@]+"$${SKILL_ARGS[@]}"} || echo "WARNING: rex skill setup failed. Run it again by hand with: rex skill setup"
-fi
-
-echo "Rex server is running. In Rex for Mac, add the remote host ssh://$${WORKSPACE_HOST} (after coder config-ssh)."
-if [ "$${PAIR_PHONE}" = "true" ]; then
-  echo "To use Rex on iPhone or iPad, open the Pair phone app in this workspace and scan its code."
-fi
+"$${REX_BIN}" version | head -n1
