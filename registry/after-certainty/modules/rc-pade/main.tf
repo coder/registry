@@ -84,6 +84,7 @@ locals {
 resource "coder_script" "install" {
   agent_id           = var.agent_id
   display_name       = "rc-pade Install"
+  icon               = "/icon/rc-pade.svg"
   script             = local.install_script
   run_on_start       = true
   start_blocks_login = false

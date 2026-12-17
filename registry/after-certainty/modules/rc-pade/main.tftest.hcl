@@ -41,6 +41,11 @@ run "defaults" {
     condition     = strcontains(local.install_script, "after-certainty-rc-pade-install")
     error_message = "wrapper should use the fail-closed install sync name"
   }
+
+  assert {
+    condition     = coder_script.install.icon == "/icon/rc-pade.svg"
+    error_message = "install script should use the rc-pade icon Coder serves"
+  }
 }
 
 run "version_normalization" {
