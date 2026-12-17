@@ -3,6 +3,10 @@ name: deploy-registry
 on:
   # Module releases: tag-release.yaml calls this once after it pushes all of a run's tags.
   workflow_call:
+    secrets:
+      # Organization secret; a called workflow only gets the secrets its caller passes.
+      WIZ_SENSOR_TOKEN:
+        required: false
   schedule:
     # Runs at 02:30 UTC Monday through Friday
     - cron: "30 2 * * 1-5"
@@ -26,7 +30,7 @@ jobs:
     concurrency:
       group: deploy-registry
       cancel-in-progress: false
-    # GCP trusts only this environment, which accepts main and release tags.
+    # GCP trusts only this workflow on main, in this environment, which accepts only main.
     environment: deploy
 
     # Set id-token permission for gcloud
