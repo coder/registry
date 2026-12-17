@@ -371,8 +371,8 @@ rm -f /tmp/curl.log /tmp/coder.log`);
   it("reinstalls when a cached binary is damaged", async () => {
     const { run, sh } = await setup();
     expect((await run()).exitCode).toBe(0);
-    await sh(`printf '#!/bin/sh\\necho broken\\n' > /root/.local/share/coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc
-chmod 0755 /root/.local/share/coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc
+    await sh(`printf '#!/bin/sh\\necho broken\\n' > /root/.coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc
+chmod 0755 /root/.coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc
 rm -f /tmp/curl.log /tmp/coder.log`);
     const recovered = await run();
     expect(recovered.exitCode).toBe(0);
@@ -390,12 +390,12 @@ rm -f /tmp/curl.log /tmp/coder.log`);
   it("reinstalls when a cached binary prints the expected version but exits nonzero", async () => {
     const { run, sh } = await setup();
     expect((await run()).exitCode).toBe(0);
-    await sh(`cat > /root/.local/share/coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc <<'EOF'
+    await sh(`cat > /root/.coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc <<'EOF'
 #!/bin/sh
 echo "rc version v0.6.3"
 exit 1
 EOF
-chmod 0755 /root/.local/share/coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc
+chmod 0755 /root/.coder-modules/after-certainty/rc-cli/releases/rc-cli-0.6.3/bin/rc
 rm -f /tmp/curl.log /tmp/coder.log`);
     const recovered = await run();
     expect(recovered.exitCode).toBe(0);

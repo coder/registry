@@ -36,6 +36,16 @@ run "defaults" {
     condition     = strcontains(local.install_script, "after-certainty-rc-cli-install")
     error_message = "wrapper should use the fail-closed install sync name"
   }
+
+  assert {
+    condition     = coder_script.install.icon == "/icon/rc-cli.svg"
+    error_message = "install script should use the rc-cli icon Coder serves"
+  }
+
+  assert {
+    condition     = strcontains(local.install_body, "RELEASES_DIR=\"$HOME/.coder-modules/after-certainty/rc-cli/releases\"")
+    error_message = "the release cache should live under the module's .coder-modules root"
+  }
 }
 
 run "version_normalization" {

@@ -10,13 +10,13 @@ terraform {
 }
 
 variable "agent_id" {
-  type        = string
   description = "The ID of the Coder agent for the workspace that will install the Runtime Conditions CLI."
+  type        = string
 }
 
 variable "rc_version" {
-  type        = string
   description = "rc-cli release version to install."
+  type        = string
   default     = "v0.6.3"
 
   validation {
@@ -66,6 +66,7 @@ locals {
 resource "coder_script" "install" {
   agent_id           = var.agent_id
   display_name       = "RC CLI Install"
+  icon               = "/icon/rc-cli.svg"
   script             = local.install_script
   run_on_start       = true
   start_blocks_login = false
