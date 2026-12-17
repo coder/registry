@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdtempSync,
   mkdirSync,
+  lstatSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -21,11 +22,20 @@ import { join } from "node:path";
 import { runTerraformInit, terraformBinary } from "~test";
 
 const DEFAULT_IMAGE =
-  "ghcr.io/browserbox/browserbox:21.1.2@sha256:b115f1dee7a9b3339f097deddafa562f801c8fc336df0c467aab0db7bab0f337";
+  "ghcr.io/browserbox/browserbox:21.1.6@sha256:6babe0e86d03500a9cb5d8987489c84897c035c4119817502bd2fa0b6b5517c8";
 const TEST_LICENSE_KEY = "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-1111-2222";
 const TEST_LOGIN_TOKEN = "0123456789abcdef0123456789abcdef";
 const CHROME_SECCOMP_IN_IMAGE =
   "/usr/local/bin/bbx-docker.d/chrome-seccomp.json";
+
+function lstatExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 let testDir: string;
 let binDir: string;
@@ -75,6 +85,10 @@ for arg in "$@"; do
 done
 printf '\\n' >> "$TRACE"
 printf 'DOCKER_HOST=%s;LICENSE_KEY=%s;LOGIN_TOKEN=%s\\n' "\${DOCKER_HOST:-}" "\${LICENSE_KEY:-}" "\${LOGIN_TOKEN:-}" >> "$ENV_TRACE"
+if [ "$cmd" = "ps" ]; then
+  printf '%s' "\${PS_OUTPUT:-}"
+  exit 0
+fi
 if [ "$cmd" = "image" ] && [ "\${1:-}" = "inspect" ]; then
   exit ${imagePresent ? 0 : 1}
 fi
@@ -109,7 +123,7 @@ beforeEach(() => {
   mkdirSync(binDir);
   writeFileSync(traceFile, "");
   writeFileSync(envTraceFile, "");
-  for (const cmd of ["bash", "base64", "mkdir", "dirname", "mv"]) {
+  for (const cmd of ["bash", "base64", "mkdir", "dirname", "mv", "rm"]) {
     const resolved = Bun.which(cmd);
     if (!resolved) {
       throw new Error(`Required test command missing: ${cmd}`);
@@ -250,6 +264,51 @@ describe("BrowserBox start script", () => {
     const trace = readFileSync(traceFile, "utf8");
     expect(trace).toContain("run<--rm><--pull><never><--entrypoint><cat>");
     expect(trace).toContain(`run<--pull><never><-d><--name><browserbox>`);
+  });
+
+  describe("stale Chromium profile locks", () => {
+    const staleNames = ["SingletonLock", "SingletonCookie", "SingletonSocket"];
+
+    function seedProfile(): string {
+      const profileDir = join(
+        testDir,
+        ".coder-modules/dosaygo/browserbox/data/.config/dosaygo/bbpro/browser-cache",
+      );
+      mkdirSync(profileDir, { recursive: true });
+      for (const name of staleNames) {
+        symlinkSync("old-container-561", join(profileDir, name));
+      }
+      writeFileSync(join(profileDir, "Cookies"), "keep");
+      return profileDir;
+    }
+
+    it("removes the three links an unclean stop left, and nothing else", () => {
+      stubDocker();
+      const profileDir = seedProfile();
+      const script = renderScript("start", { accept_agreement: "true" });
+      const res = runScript(script, {
+        BROWSERBOX_LICENSE_KEY: TEST_LICENSE_KEY,
+      });
+      expect(res.exitCode).toBe(0);
+      for (const name of staleNames) {
+        expect(lstatExists(join(profileDir, name))).toBe(false);
+      }
+      expect(readFileSync(join(profileDir, "Cookies"), "utf8")).toBe("keep");
+    });
+
+    it("leaves the links alone while a container still uses the data directory", () => {
+      stubDocker();
+      const profileDir = seedProfile();
+      const script = renderScript("start", { accept_agreement: "true" });
+      const res = runScript(script, {
+        BROWSERBOX_LICENSE_KEY: TEST_LICENSE_KEY,
+        PS_OUTPUT: "abc123\n",
+      });
+      expect(res.exitCode).toBe(0);
+      for (const name of staleNames) {
+        expect(lstatExists(join(profileDir, name))).toBe(true);
+      }
+    });
   });
 
   it("mounts license_key_file read-only and configures service_hosts and SYS_NICE", () => {

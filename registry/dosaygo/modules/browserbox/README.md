@@ -8,7 +8,7 @@ tags: [browser, isolation, chromium, docker]
 
 # BrowserBox
 
-Run [BrowserBox](https://browserbox.io) remote browser isolation in a Coder workspace. Real Chromium runs in a container (`ghcr.io/browserbox/browserbox:21.1.2`) started with the workspace's own Docker daemon, and its viewer opens as a Coder app.
+Run [BrowserBox](https://browserbox.io) remote browser isolation in a Coder workspace. Real Chromium runs in a container (`ghcr.io/browserbox/browserbox:21.1.6`) started with the workspace's own Docker daemon, and its viewer opens as a Coder app.
 
 ```tf
 module "browserbox" {
@@ -100,7 +100,7 @@ module "browserbox" {
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
-  image            = "registry.internal.example/browserbox/browserbox:21.1.2"
+  image            = "registry.internal.example/browserbox/browserbox:21.1.6"
   pull_image       = false
 }
 ```
@@ -111,7 +111,7 @@ The image must contain `/usr/local/bin/bbx-docker.d/chrome-seccomp.json`, as the
 
 With default settings the module and container contact only:
 
-- `ghcr.io` (`ghcr.io/browserbox/browserbox:21.1.2@sha256:b115f1dee7a9b3339f097deddafa562f801c8fc336df0c467aab0db7bab0f337`): pulled during install when `pull_image = true`.
+- `ghcr.io` (`ghcr.io/browserbox/browserbox:21.1.6@sha256:6babe0e86d03500a9cb5d8987489c84897c035c4119817502bd2fa0b6b5517c8`): pulled during install when `pull_image = true`.
 - `license.dosaygo.com`: contacted by the container at runtime to validate the license key.
 
 ## Troubleshooting

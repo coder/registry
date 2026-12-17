@@ -85,6 +85,18 @@ if docker inspect "$${ARG_CONTAINER_NAME}" >/dev/null 2>&1; then
   docker rm "$${ARG_CONTAINER_NAME}" >/dev/null
 fi
 
+# A container that did not stop cleanly (host crash, killed workspace) leaves Chromium's profile lock links in the
+# data directory. They name the old container, so Chromium in the new one refuses to start ("in use by another
+# Google Chrome process on another computer"). Remove exactly those three links, only when no container uses the data directory.
+PROFILE_DIR="$${DATA_DIR_ABS}/.config/dosaygo/bbpro/browser-cache"
+if [ -d "$${PROFILE_DIR}" ] && [ ! -L "$${PROFILE_DIR}" ] && [ -z "$(docker ps -q --filter "volume=$${DATA_DIR_ABS}")" ]; then
+  for stale in SingletonLock SingletonCookie SingletonSocket; do
+    if [ -L "$${PROFILE_DIR}/$${stale}" ]; then
+      rm -f -- "$${PROFILE_DIR}/$${stale}" || echo "Warning: could not remove stale $${stale} in $${PROFILE_DIR}" >&2
+    fi
+  done
+fi
+
 # Docker's default seccomp profile blocks the user namespaces Chromium's sandbox needs.
 # The image ships a profile that adds only clone and unshare; use it instead of seccomp=unconfined.
 SECCOMP_PROFILE="$${HOME}/.coder-modules/dosaygo/browserbox/chrome-seccomp.json"
