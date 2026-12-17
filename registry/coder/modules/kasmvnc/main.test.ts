@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readableStreamToText, spawn } from "bun";
 import { readFile } from "node:fs/promises";
 import {
+  findResourceInstance,
   runTerraformApply,
   runTerraformInit,
   testRequiredVariables,
@@ -15,6 +16,7 @@ type TestVariables = Readonly<{
   desktop_environment: AllowedDesktopEnv;
   port?: string;
   kasm_version?: string;
+  slug?: string;
 }>;
 
 type Platform = Readonly<{
@@ -244,6 +246,29 @@ describe("Kasm VNC", async () => {
 
       expect(applyWithEnv).not.toThrow();
     }
+  });
+
+  it("keeps the kasm-vnc app slug by default", async () => {
+    const state = await runTerraformApply<TestVariables>(import.meta.dir, {
+      agent_id: "foo",
+      desktop_environment: "xfce",
+    });
+
+    expect(findResourceInstance(state, "coder_app", "kasm_vnc").slug).toBe(
+      "kasm-vnc",
+    );
+  });
+
+  it("uses a custom app slug", async () => {
+    const state = await runTerraformApply<TestVariables>(import.meta.dir, {
+      agent_id: "foo",
+      desktop_environment: "xfce",
+      slug: "vnc",
+    });
+
+    expect(findResourceInstance(state, "coder_app", "kasm_vnc").slug).toBe(
+      "vnc",
+    );
   });
 
   describe("release package name", () => {
