@@ -71,7 +71,7 @@ module "rex" {
 1. In the workspace, open the **Pair over Tailscale** app. The first time, it prints a Tailscale sign-in link. Open it and approve the workspace's Rex node.
 2. The app then shows a QR code with the node's address, `https://<owner>-<workspace>.<tailnet>.ts.net`. Scan it in Rex on a device on the same tailnet, or add the address as a host.
 
-Rex keeps the node's identity in `~/.local/state/rex`, so you sign in once per workspace. To skip the browser sign-in, set `tailscale_auth_key` to a one-time [auth key](https://tailscale.com/kb/1085/auth-keys), for example from a template parameter or a secret. The module passes it to Rex in a file that it removes after the server starts, and only the first start uses it.
+Rex keeps the node's identity in `~/.local/state/rex`, so you sign in once per workspace. To skip the browser sign-in, set `tailscale_auth_key` to an [auth key](https://tailscale.com/kb/1085/auth-keys), for example from a template parameter or a secret. Only the first start uses it. The module sets it as `REX_TAILSCALE_AUTH_KEY` in the workspace, so every process there can read it. Use a one-time key, not a reusable one: once Rex has used it, it can't add another device.
 
 - `tailscale_hostname` sets the device name. It defaults to `<owner>-<workspace>`.
 - `tailscale_tags` advertises [ACL tags](https://tailscale.com/kb/1068/tags), such as `["tag:rex"]`. The tags must be allowed for the key or the signed-in user.
