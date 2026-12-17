@@ -164,6 +164,50 @@ describe("selkies", async () => {
     );
   });
 
+  it("takes the Xvfb a Selkies bundle carries beside it, as 2.3.0's packages do", async () => {
+    const scripts = scriptsOf(
+      await runTerraformApply<Variables>(import.meta.dir, {
+        agent_id: "foo",
+        install_selkies: false,
+      }),
+    );
+    // No Xvfb on PATH: the package's selkies links to the bundle, whose
+    // libexec/selkies holds the X server
+    const id = await workspace();
+    await execContainer(
+      id,
+      ["mkdir", "-p", "/opt/selkies/bin", "/opt/selkies/libexec/selkies"],
+      ["--user", "root"],
+    );
+    await writeFileContainer(
+      id,
+      "/opt/selkies/bin/selkies",
+      await mockSelkies(),
+      { user: "root" },
+    );
+    await writeFileContainer(
+      id,
+      "/opt/selkies/libexec/selkies/Xvfb",
+      "#!/bin/sh\n",
+      { user: "root" },
+    );
+    await execContainer(
+      id,
+      [
+        "sh",
+        "-c",
+        "chmod 755 /opt/selkies/bin/selkies /opt/selkies/libexec/selkies/Xvfb && ln -s /opt/selkies/bin/selkies /usr/local/bin/selkies",
+      ],
+      ["--user", "root"],
+    );
+
+    const install = await run(id, scripts.install);
+    expect(install.exitCode).toBe(0);
+    expect(install.stdout).toContain(
+      "Selkies and its display server are installed",
+    );
+  });
+
   it("reports a Selkies that exits before it answers", async () => {
     const scripts = scriptsOf(
       await runTerraformApply<Variables>(import.meta.dir, {

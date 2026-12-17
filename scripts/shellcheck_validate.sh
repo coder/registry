@@ -11,13 +11,55 @@ set -euo pipefail
 #
 # This script validates all shell scripts across the repository
 
+# ShellCheck adds warnings in new releases, so the version is pinned to keep
+# the standard the same for every PR. To upgrade, change the version and the
+# checksums (GitHub lists each asset's sha256 digest on the release page),
+# then fix any new warnings.
+SHELLCHECK_VERSION="v0.11.0"
+SHELLCHECK_DIR="node_modules/.cache/shellcheck-${SHELLCHECK_VERSION}"
+SHELLCHECK="${SHELLCHECK_DIR}/shellcheck"
+
+install_shellcheck() {
+  if [[ -x "$SHELLCHECK" ]]; then
+    return 0
+  fi
+
+  local platform checksum
+  platform="$(uname -s | tr '[:upper:]' '[:lower:]').$(uname -m)"
+  case "$platform" in
+    linux.x86_64) checksum="8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198" ;;
+    linux.aarch64) checksum="12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588" ;;
+    darwin.x86_64) checksum="3c89db4edcab7cf1c27bff178882e0f6f27f7afdf54e859fa041fca10febe4c6" ;;
+    darwin.arm64) platform="darwin.aarch64" checksum="56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79" ;;
+    *)
+      echo "No pinned ShellCheck for $platform" >&2
+      return 1
+      ;;
+  esac
+
+  local archive="shellcheck-${SHELLCHECK_VERSION}.${platform}.tar.xz"
+  local tmp
+  tmp="$(mktemp -d)"
+  echo "==> Installing ShellCheck ${SHELLCHECK_VERSION}"
+  curl -fsSL -o "$tmp/$archive" "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/${archive}"
+  if command -v sha256sum > /dev/null; then
+    echo "$checksum  $tmp/$archive" | sha256sum -c - > /dev/null
+  else
+    echo "$checksum  $tmp/$archive" | shasum -a 256 -c - > /dev/null
+  fi
+  tar -xJf "$tmp/$archive" -C "$tmp"
+  mkdir -p "$SHELLCHECK_DIR"
+  mv "$tmp/shellcheck-${SHELLCHECK_VERSION}/shellcheck" "$SHELLCHECK"
+  rm -rf "$tmp"
+}
+
 validate_shell_script() {
   local file="$1"
   echo "Validating $file"
 
   # Run shellcheck with warning severity level
   # Using gcc format for better IDE/editor integration
-  if ! shellcheck --severity=warning --format=gcc "$file"; then
+  if ! "$SHELLCHECK" --severity=warning --format=gcc "$file"; then
     return 1
   fi
   return 0
@@ -60,7 +102,8 @@ main() {
     exit 0
   fi
 
-  echo "==> Validating ${#files_to_check[@]} shell script(s):"
+  install_shellcheck
+  echo "==> Validating ${#files_to_check[@]} shell script(s) with ShellCheck ${SHELLCHECK_VERSION}:"
   for file in "${files_to_check[@]}"; do
     echo "  - $file"
   done
