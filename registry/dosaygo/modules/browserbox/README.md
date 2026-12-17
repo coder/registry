@@ -10,6 +10,21 @@ tags: [browser, isolation, chromium, docker]
 
 Run [BrowserBox](https://browserbox.io) remote browser isolation in a Coder workspace. Real Chromium runs in a container (`ghcr.io/browserbox/browserbox:21.1.7`) started with the workspace's own Docker daemon, and its viewer opens as a Coder app.
 
+## Clipboard and file transfers
+
+The remote browser runs inside the workspace container; web pages and the browser profile stay there while the viewer receives the rendered session. Copy, paste, downloads, and uploads are **allowed by default** when no policy is configured. BrowserBox can deny each action. A screen photo, screenshot, or transcription can still capture visible content.
+
+To block copy out and downloads for a new instance, run these commands in the workspace after the container starts (replace `browserbox` if you set `container_name`). They create a user policy from the compatibility baseline, then change two controls. If you already have a policy, back it up and edit that policy instead of initializing a new one.
+
+```sh
+docker exec -u bbuser browserbox bbx policy init --scope user --baseline compat
+docker exec -u bbuser browserbox sh -c 'jq ".featureControls.copy = \"deny\" | .featureControls.downloads = \"deny\"" ~/.config/dosaygo/bbpro/policy/policy.json > /tmp/dlp-policy.json && bbx policy set --scope user --file /tmp/dlp-policy.json'
+docker exec -u bbuser browserbox bbx policy check --action copy
+docker exec -u bbuser browserbox bbx policy check --action downloads
+```
+
+The checks return exit code 2 for deny. Restart the workspace to start a new session with the policy. The user policy is stored under `data_dir` and persists across container recreation. To deny paste or uploads too, set `featureControls.paste` or `featureControls.uploads` to `deny` in the same policy. See the [policy guide](https://docs.browserbox.io/policy/) for validation, other controls and limits. Test the controls in your own deployment before relying on them.
+
 ```tf
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
