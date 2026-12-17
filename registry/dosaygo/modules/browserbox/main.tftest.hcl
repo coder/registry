@@ -8,8 +8,8 @@ run "defaults" {
   }
 
   assert {
-    condition     = var.image == "ghcr.io/browserbox/browserbox:21.1.6@sha256:6babe0e86d03500a9cb5d8987489c84897c035c4119817502bd2fa0b6b5517c8"
-    error_message = "Default image must pin BrowserBox 21.1.6 by OCI digest."
+    condition     = var.image == "ghcr.io/browserbox/browserbox:21.1.7@sha256:420aca07df4a57fdf2ebdc6a65bf7173d6b51a2b79fc93911da310f74136bcba"
+    error_message = "Default image must pin BrowserBox 21.1.7 by OCI digest."
   }
 
   assert {
