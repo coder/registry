@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Shows the workspace's tailnet address as a QR code for Rex on another device. The first time,
+# the Rex node needs a Tailscale sign-in (unless the module has an auth key), so show the link and
+# wait for it.
+
+set -u
+
+REX="$HOME/.local/bin/rex"
+
+if ! "$REX" server tailscale pair 2> /dev/null; then
+  echo "Sign in to Tailscale to add this workspace's Rex node to your tailnet:"
+  "$REX" server tailscale login
+  echo "Waiting for the sign-in..."
+  paired=false
+  for _ in $(seq 1 100); do
+    sleep 3
+    if "$REX" server tailscale pair 2> /dev/null; then
+      paired=true
+      break
+    fi
+  done
+  if [ "$paired" != true ]; then
+    echo "Tailscale is not signed in yet. Open this app again after you sign in."
+    read -r -p "Press Enter to close. " _
+    exit 1
+  fi
+fi
+
+echo
+read -r -p "Press Enter to close. " _
