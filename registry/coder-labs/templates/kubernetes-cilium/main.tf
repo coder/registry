@@ -361,7 +361,7 @@ data "coder_parameter" "runtime" {
     name        = "None"
     value       = "none"
     description = "The node's container runtime. The workspace shares the node kernel. The fastest."
-    icon        = "/icon/kubernetes.svg"
+    icon        = "/icon/k8s.svg"
   }
   dynamic "option" {
     for_each = local.runtimes
