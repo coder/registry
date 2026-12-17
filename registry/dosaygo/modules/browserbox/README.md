@@ -107,12 +107,23 @@ module "browserbox" {
 
 The image must contain `/usr/local/bin/bbx-docker.d/chrome-seccomp.json`, as the official one does.
 
+## Logging in from the Coder app
+
+The first time you click the BrowserBox button, BrowserBox shows "Browser unavailable. Reason: missing-login-token". The browser has to log in once with the workspace's token, through the Coder app address. Coder adds a trailing slash to the app path, so the module cannot put `/login?token=...` in the button's URL: BrowserBox answers `/login/?token=...` with 401 Unauthorized.
+
+1. Get the token. If you set `login_token`, it is that value. If not, BrowserBox wrote it in a link of the form `https://localhost:8080/login?token=<token>` in `/home/bbuser/.config/dosaygo/bbpro/login.link` inside the container: run `docker exec browserbox cat /home/bbuser/.config/dosaygo/bbpro/login.link` in the workspace. The token is a secret.
+2. Click the BrowserBox button. A new tab opens at the Coder app address, for example `https://browserbox--main--workspace--owner.example.com/`.
+3. In that tab, keep the host and change the rest of the address to `/login?token=<token>`, then press Enter. BrowserBox logs in and shows the viewer. The login belongs to that tab: a tab opened by clicking the button again shows the message again (seen in headless Chromium), so repeat this step.
+
+![BrowserBox open from the Coder app](../../.images/browserbox.png)
+
 ## Network access
 
 With default settings the module and container contact only:
 
 - `ghcr.io` (`ghcr.io/browserbox/browserbox:21.1.6@sha256:6babe0e86d03500a9cb5d8987489c84897c035c4119817502bd2fa0b6b5517c8`): pulled during install when `pull_image = true`.
 - `license.dosaygo.com`: contacted by the container at runtime to validate the license key.
+- `raw.githubusercontent.com`: the icon on the button, loaded by the user's browser (not the workspace). On a restricted network set `icon` to a URL you host, and see [Air-gapped or pre-loaded images](#air-gapped-or-pre-loaded-images) for the image.
 
 ## Troubleshooting
 

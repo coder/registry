@@ -219,6 +219,17 @@ variable "subdomain" {
   default     = true
 }
 
+variable "icon" {
+  description = "URL of the icon shown on the BrowserBox button in the Coder dashboard. Defaults to the official BrowserBox logo."
+  type        = string
+  default     = "https://raw.githubusercontent.com/BrowserBox/BrowserBox/main/icon.svg"
+
+  validation {
+    condition     = trimspace(var.icon) != ""
+    error_message = "icon must not be empty."
+  }
+}
+
 variable "share" {
   description = "Who can open the BrowserBox app in Coder: owner, authenticated, or public."
   type        = string
@@ -243,7 +254,7 @@ variable "group" {
 }
 
 locals {
-  icon             = "/icon/browserbox.svg"
+  icon             = var.icon
   module_directory = "$HOME/.coder-modules/dosaygo/browserbox"
 
   install_script = templatefile("${path.module}/scripts/install.sh.tftpl", {

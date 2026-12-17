@@ -18,7 +18,7 @@ run "defaults" {
   }
 
   assert {
-    condition     = coder_app.browserbox[0].slug == "browserbox" && coder_app.browserbox[0].display_name == "BrowserBox" && coder_app.browserbox[0].icon == "/icon/browserbox.svg"
+    condition     = coder_app.browserbox[0].slug == "browserbox" && coder_app.browserbox[0].display_name == "BrowserBox" && coder_app.browserbox[0].icon == "https://raw.githubusercontent.com/BrowserBox/BrowserBox/main/icon.svg"
     error_message = "coder_app metadata must match BrowserBox defaults."
   }
 
@@ -261,4 +261,31 @@ run "stop_script_stops_before_removing" {
     condition     = coder_script.stop.run_on_stop && strcontains(local.stop_script, "docker stop --time 300")
     error_message = "A run_on_stop script must stop the container with a long timeout."
   }
+}
+
+run "icon_variable_overrides_default" {
+  command = plan
+
+  variables {
+    agent_id         = "agent-123"
+    accept_agreement = true
+    icon             = "https://icons.example.com/bb.svg"
+  }
+
+  assert {
+    condition     = coder_app.browserbox[0].icon == "https://icons.example.com/bb.svg"
+    error_message = "icon variable must set the coder_app icon."
+  }
+}
+
+run "empty_icon_rejected" {
+  command = plan
+
+  variables {
+    agent_id         = "agent-123"
+    accept_agreement = true
+    icon             = " "
+  }
+
+  expect_failures = [var.icon]
 }
