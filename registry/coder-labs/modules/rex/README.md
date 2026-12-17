@@ -101,6 +101,22 @@ module "rex" {
 }
 ```
 
+### Use the rex in your image
+
+If your image already has Rex, the module can skip the download and use the `rex` on the `PATH`:
+
+```tf
+module "rex" {
+  count       = data.coder_workspace.me.start_count
+  source      = "registry.coder.com/coder-labs/rex/coder"
+  version     = "1.0.0"
+  agent_id    = coder_agent.main.id
+  install_rex = false
+}
+```
+
+The module checks that it is Superlogical Rex, not the unrelated `rex` that some distributions ship. For the Pair phone app, the image's Rex must be 1.0.2-preview.3 or later.
+
 ### Install from a mirror
 
 ```tf
@@ -134,10 +150,10 @@ Rex publishes only the newest archive in each channel, so `latest` changes over 
 
 The module opens no port. It contacts:
 
-- `blob.superlogical.com`, to download Rex when the workspace starts (and to read the release list with `rex_version = "latest"`). With `download_url`, it contacts only your mirror.
-- Rex's relays, for phone pairing and for the phone's connection afterwards. Rex for Mac over Coder SSH does not use them.
+- `blob.superlogical.com`, to download Rex when the workspace starts (and to read the release list with `rex_version = "latest"`). With `download_url`, it contacts only your mirror. With `install_rex = false`, it downloads nothing.
+- Rex's relays, for phone pairing and for the phone's connection afterwards: `relays.superlogical.com` for the relay list, and relay hosts under `*.relays.superlogical.com`. Rex for Mac over Coder SSH does not use them.
 
-In a restricted network, install from a mirror and set `pair_phone = false`. For the hosts that Coder itself contacts, see [Air-gapped deployments](https://coder.com/docs/install/airgap).
+In a restricted network, install from a mirror (or from your image) and set `pair_phone = false`, or allow `*.relays.superlogical.com` to keep phone pairing. For the hosts that Coder itself contacts, see [Air-gapped deployments](https://coder.com/docs/install/airgap).
 
 ## Limits
 

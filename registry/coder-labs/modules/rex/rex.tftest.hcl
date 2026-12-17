@@ -170,3 +170,23 @@ run "unpinned_version_with_mirror_url" {
     error_message = "download_url must reach the install script"
   }
 }
+
+run "uses_the_image_rex" {
+  command = plan
+
+  variables {
+    agent_id    = "example-agent-id"
+    install_rex = false
+    rex_version = "9.9.9"
+  }
+
+  assert {
+    condition     = strcontains(local.install_script, "INSTALL_REX='false'")
+    error_message = "install_rex = false must reach the install script"
+  }
+
+  assert {
+    condition     = length(resource.coder_app.pair_phone) == 1
+    error_message = "With the image's own rex, the Pair phone app stays"
+  }
+}

@@ -105,6 +105,21 @@ describe("rex", async () => {
     expect(stdout).toContain("rex 1.0.2-preview.3");
   }, 120000);
 
+  it("uses the rex that the image already has", async () => {
+    const fake = [
+      "#!/bin/sh",
+      'case "$1" in version) echo "rex 9.9.9" ;; esac',
+      "exit 0",
+    ].join("\n");
+    const { stdout } = await runModule(
+      { install_rex: "false", setup_skill: "false" },
+      "debian:bookworm-slim",
+      `printf '%s\\n' '${fake.replace(/'/g, "'\\''")}' > /usr/local/bin/rex && chmod +x /usr/local/bin/rex`,
+    );
+    expect(stdout).toContain("Using Rex 9.9.9 from /usr/local/bin/rex.");
+    expect(stdout).not.toContain("Installing Rex");
+  }, 120000);
+
   it("takes back saved sessions when the machine ID changes", async () => {
     const stale = "00000000000000000000000000000000";
     // A saved session from an earlier container with another machine ID.

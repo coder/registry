@@ -34,6 +34,12 @@ variable "channel" {
   }
 }
 
+variable "install_rex" {
+  description = "Download and install Rex. Set to false when the image already has `rex` on the PATH; the module then uses that one."
+  type        = bool
+  default     = true
+}
+
 variable "download_url" {
   description = "A URL to a rex-linux-<arch>.tar.gz archive, for example from an internal mirror. Overrides rex_version and channel."
   type        = string
@@ -101,7 +107,7 @@ variable "post_install_script" {
 data "coder_workspace" "me" {
   lifecycle {
     precondition {
-      condition     = var.download_url != "" || var.rex_version == "latest" || contains(keys(local.pinned), var.rex_version)
+      condition     = !var.install_rex || var.download_url != "" || var.rex_version == "latest" || contains(keys(local.pinned), var.rex_version)
       error_message = "rex_version \"${var.rex_version}\" is not pinned by this module. Use \"latest\", a pinned version (${join(", ", keys(local.pinned))}), or set download_url."
     }
   }
@@ -136,10 +142,10 @@ locals {
     }
   }
   pinned_release = lookup(local.pinned, var.rex_version, null)
-  # With a mirror the build is unknown, so let it pair. The stable channel has no release with
+  # With a mirror or the image's own rex the build is unknown, so let it pair. The stable channel has no release with
   # pairing yet (1.0.1); change this when Superlogical ships 1.0.2 as stable.
   can_pair = (
-    var.download_url != "" ? true :
+    !var.install_rex || var.download_url != "" ? true :
     local.pinned_release != null ? local.pinned_release.pairing :
     var.channel != "stable"
   )
@@ -152,6 +158,7 @@ locals {
     ARG_PINNED_SHA256   = local.pinned_release == null ? "" : join(" ", [for k, v in local.pinned_release.sha256 : "${k}=${v}"])
     ARG_DOWNLOAD_URL    = base64encode(var.download_url)
     ARG_DOWNLOAD_SHA256 = base64encode(var.download_sha256)
+    ARG_INSTALL_REX     = tostring(var.install_rex)
   })
   start_script = templatefile("${path.module}/scripts/start.sh.tftpl", {
     ARG_SETUP_SKILL    = tostring(var.setup_skill)
