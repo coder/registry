@@ -51,7 +51,16 @@ import {
 
 const REGISTRY_ROOT = path.resolve(import.meta.dir, "..", "..");
 const MODULES_DIR = path.join(REGISTRY_ROOT, "registry", "coder", "modules");
-const SCORECARD_PATH = path.join(import.meta.dir, "SCORECARD.md");
+// The rubric and the scoring rules live in the module-scorecard skill, so
+// changing how modules are scored is a docs change, not a CI change.
+const SKILL_DIR = path.join(
+  REGISTRY_ROOT,
+  ".agents",
+  "skills",
+  "module-scorecard",
+);
+const SCORECARD_PATH = path.join(SKILL_DIR, "SCORECARD.md");
+const RULES_PATH = path.join(SKILL_DIR, "scoring-rules.md");
 
 const SCORECARD_MODEL = process.env.SCORECARD_MODEL ?? "claude-haiku-5-5";
 // AI Gateway provider name. Each provider is reachable at
@@ -335,7 +344,11 @@ function fixOverall(scorecard: string): string {
   return out;
 }
 
-async function scoreModule(spec: ModuleSpec, rubric: string): Promise<string> {
+async function scoreModule(
+  spec: ModuleSpec,
+  rubric: string,
+  rules: string,
+): Promise<string> {
   const context = await gatherModuleContext(spec);
   const prompt = `You are scoring a Coder Registry module against a scorecard rubric.
 
@@ -347,55 +360,7 @@ ${rubric}
 ${context}
 </module>
 
-Score the module strictly against the rubric. Rules:
-- First decide the track: Agent, IDE, or Utility. Agent = AI coding agents (CLI agents like Claude Code, Goose, Aider). IDE = editors/IDEs users open (code-server, JetBrains, VS Code). Utility = everything else (auth, regions, git helpers, file browsers, etc).
-- Score each criterion 0, half, or full. Full = implemented AND documented. Half = partial, awkward, or under-documented. Zero = absent.
-- BE STRICT. When evidence is ambiguous or missing, score lower. Never rationalize credit.
-- Never credit workarounds achievable outside the module. "The URL could be proxied or mirrored at the network level" is NOT a mirrorable artifact source; that criterion requires an actual module input variable that overrides the download/install URL. A hardcoded URL scores 0 regardless of what admins could do around it.
-- "Documented" means an explicit README section or example. Endpoints or behavior that are merely implicit, inferable, or visible only in source code do not count as documented.
-- Apply "if applicable" exclusions per the rubric: when a concern does not exist by construction, mark the criterion N/A, exclude its points from the denominator, and normalize the final score to 100. Do not use N/A for concerns that exist but are unaddressed.
-- Utility modules skip the track section (denominator 75 before any N/A exclusions), then normalize: round(raw / denominator * 100).
-- Notes must be specific and evidence-based (reference actual variables, README sections, or files you saw). Never invent features.
-
-Calibration anchors. Apply these literally; they override any generous reading:
-- Visual preview: 0 unless the README embeds an actual image, GIF, or video. Icons and links do not count.
-- Secrets marked sensitive: README examples that inline literal or placeholder keys (like api_key = "xxxx-xxxxx-xxxx") count as inline secrets, capping this criterion at half even when module inputs are marked sensitive.
-- AI governance covers AI Gateway AND Agent Firewall. Full credit requires both documented; exactly one documented earns half. Support that a README says was dropped or removed counts as absent.
-- Session continuity: 0 unless the README explicitly documents resuming sessions or running in a persistent session manager.
-- Egress transparency: without a dedicated network/offline/air-gapped README section, at most half, no matter how many endpoints appear across examples.
-- Mirrorable artifact source and Bring-your-own binary are distinct. Offline or skip-install modes belong to Bring-your-own binary ONLY and never earn Mirrorable credit. To give ANY Mirrorable credit you must name, in the notes, the exact module variable whose value replaces the tool's download URL in the install path. Install-location variables (like install_prefix), version pins, and cache/offline toggles are not download URL overrides. If you cannot name such a variable, score 0. Never use "could be mirrored", "effectively", or "spirit of the criterion" reasoning.
-- Egress transparency full credit requires the dedicated section to enumerate the actual endpoints or domains contacted. A section that describes offline behavior without listing endpoints earns half.
-- Runs without sudo: inspect the actual scripts. Full only if they never invoke sudo or degrade gracefully when it is absent. Root required for core functionality scores 0. Sudo used only for optional features with a working non-root fallback earns half.
-- Restricted-Environment N/A: the download-related criteria (Mirrorable artifact source, Bring-your-own binary, Egress transparency) go N/A when the module downloads or installs nothing of its own (for example, it only invokes tools already in the image or calls the Coder API). A module whose only external interaction is operating on user-provided URLs (like cloning a repo the caller specifies) downloads nothing of its own. Runs without sudo applies whenever the module executes any script, and goes N/A only for modules with no scripts at all. Score 0 only when a concern exists and the module lacks the capability.
-- Runs without sudo is an exception to the documentation requirement: scripts that verifiably never invoke sudo earn full credit from the code alone, no README mention needed.
-- Half credit is exactly half the criterion's max points, not an arbitrary fraction.
-- A perfect theme score should be rare. If you scored every criterion in a theme full, re-check each against its disqualifiers before finalizing.
-
-Output ONLY the scorecard markdown in EXACTLY this structure (this example shows an Agent module; use IDE Integration or omit the track section for Utility):
-
-| Presentation & Onboarding | Agent Integration | Credential Hygiene | Restricted-Environment Readiness | Engineering Quality | Overall |
-|---:|---:|---:|---:|---:|---:|
-| **X / 17** | **X / 25** | **X / 20** | **X / 20 or N/A** | **X / 10** | **X / 100** |
-
-<details>
-<summary><strong>Drilldown</strong></summary>
-
-#### Presentation & Onboarding — X / 17
-
-| Criterion | Max | Score | Notes |
-|---|---:|---:|---|
-| Configuration-mode examples | 12 | X | ... |
-| Visual preview | 5 | X | ... |
-
-(...remaining theme tables in rubric order, highest weight first, each with per-criterion rows...)
-
-#### Overall — X / 100
-
-(If normalized, show: Raw X / Y → round(X / Y × 100) = **Z**)
-
-</details>
-
-Do not add any prose before or after the scorecard.`;
+${rules}`;
 
   let lastErr: unknown;
   for (let attempt = 1; attempt <= SCORECARD_RETRY_ATTEMPTS; attempt++) {
@@ -560,13 +525,14 @@ function discussionBody(
 ${scorecard}
 
 ---
-Scored against [SCORECARD.md](https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/main/.github/scorecard/SCORECARD.md) on ${now} with \`${SCORECARD_MODEL}\`.
+Scored against [SCORECARD.md](https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/main/.agents/skills/module-scorecard/SCORECARD.md) on ${now} with \`${SCORECARD_MODEL}\`.
 ${MARKER}`;
 }
 
 async function scoreAll(
   specs: ModuleSpec[],
   rubric: string,
+  rules: string,
 ): Promise<Map<string, string | Error>> {
   const out = new Map<string, string | Error>();
   let next = 0;
@@ -578,7 +544,7 @@ async function scoreAll(
         if (index >= specs.length) return;
         const spec = specs[index];
         try {
-          out.set(spec.label, await scoreModule(spec, rubric));
+          out.set(spec.label, await scoreModule(spec, rubric, rules));
         } catch (err) {
           out.set(spec.label, err instanceof Error ? err : new Error(`${err}`));
         }
@@ -597,6 +563,7 @@ async function main() {
   }
 
   const rubric = await readFile(SCORECARD_PATH, "utf8");
+  const rules = await readFile(RULES_PATH, "utf8");
   // Without --modules, enumerate only registry/coder/modules: the
   // discussion-writing runs (post-merge, weekly) are for official modules
   // only. Community modules are scored solely via explicit --modules specs
@@ -640,7 +607,7 @@ async function main() {
     }
     eligible.push(spec);
   }
-  const scored = await scoreAll(eligible, rubric);
+  const scored = await scoreAll(eligible, rubric, rules);
 
   for (const spec of eligible) {
     process.stderr.write(`scoring ${spec.label}... `);
@@ -706,10 +673,10 @@ async function main() {
   }
 
   if (args.prReport) {
-    const localTip = `> [!TIP]\n> You can run this locally by telling your agent: "review this module against [\`.github/scorecard/SCORECARD.md\`](https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/main/.github/scorecard/SCORECARD.md)".`;
+    const localTip = `> [!TIP]\n> You can run this locally by telling your agent: "review this module against [\`.agents/skills/module-scorecard/SCORECARD.md\`](https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/main/.agents/skills/module-scorecard/SCORECARD.md)".`;
     const report =
       prSections.length > 0
-        ? `## Module Scorecard Check\n\n${prSections.join("\n\n")}\n\n${localTip}\n\n---\nScored against [SCORECARD.md](https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/main/.github/scorecard/SCORECARD.md) with \`${SCORECARD_MODEL}\`. Language-model scores are advisory.\n<!-- module-scorecard-pr -->`
+        ? `## Module Scorecard Check\n\n${prSections.join("\n\n")}\n\n${localTip}\n\n---\nScored against [SCORECARD.md](https://github.com/${REPO_OWNER}/${REPO_NAME}/blob/main/.agents/skills/module-scorecard/SCORECARD.md) with \`${SCORECARD_MODEL}\`. Language-model scores are advisory.\n<!-- module-scorecard-pr -->`
         : "";
     await Bun.write(args.prReport, report);
     process.stderr.write(`wrote PR report to ${args.prReport}\n`);
