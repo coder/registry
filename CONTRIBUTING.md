@@ -383,15 +383,39 @@ bun test main.test.ts
 
 ### Using PR Templates
 
-We have different PR templates for different types of contributions. GitHub will show you options to choose from, or you can manually select:
+Pick the template that matches your change. GitHub does not show a template picker for pull requests, so add `&template=<file>` to the compare page URL, or run `gh pr create --draft --template <file>`.
 
-- **New Module**: Use `?template=new_module.md`
-- **New Template**: Use `?template=new_template.md`
-- **Bug Fix**: Use `?template=bug_fix.md`
-- **Feature**: Use `?template=feature.md`
-- **Documentation**: Use `?template=documentation.md`
+| Template             | Use it for                         |
+| -------------------- | ---------------------------------- |
+| `new-module.md`      | A new module                       |
+| `new-template.md`    | A new template                     |
+| `module-update.md`   | Any change to an existing module   |
+| `template-update.md` | Any change to an existing template |
 
-Example: `https://github.com/coder/registry/compare/main...your-branch?template=new_module.md`
+For anything else, the default template applies.
+
+Example: `https://github.com/coder/registry/compare/main...your-user:your-branch?expand=1&template=new-module.md`
+
+Open every PR as a draft. Each template lists a short local loop: score the module, test the change, and for a new module or template, add a video or a set of screenshots of the critical flow. New modules and templates are not reviewed without one. Mark the PR **Ready for review** when the loop is done. Maintainers review PRs that are ready for review.
+
+### Running the Scorecard
+
+Every module PR (new module or module update) needs a [scorecard](.github/scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling, restricted-environment readiness and tests.
+
+Score the module against the rubric yourself, or ask your coding agent to run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill on it with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps you can, score it again, and paste the result into the PR's "Scorecard results" section: the score, what you fixed, and what is left.
+
+The exact score matters less than the loop: what you found, what you fixed, and what is left. Maintainers may score the module again in CI.
+
+### Whose Turn Is It?
+
+A bot labels every open, ready PR with whose turn it is:
+
+- `waiting-for-maintainer`: the PR is new, the author replied or pushed, or it is approved and not merged.
+- `waiting-for-author`: a maintainer left feedback and is waiting on the author.
+
+If a PR waits on its author for 7 days, it gets the `stale` label. PRs from maintainers, including drafts, also get `stale` after 7 days without activity from the author. A stale PR closes 3 days later. Push or reply to remove `stale`, or reopen a closed PR.
+
+Draft PRs get no turn label, and drafts from contributors never close. Maintainers can add `on-hold` to pause a PR.
 
 ---
 
@@ -474,7 +498,7 @@ The script will:
 3. Update all version references in the module's README
 4. Show you a summary of changes
 
-**Important**: Only run the version bump script if your changes require a new release. Documentation-only changes don't need version updates.
+**Important**: Run the version bump script for every change to a module, including documentation-only changes.
 
 ---
 

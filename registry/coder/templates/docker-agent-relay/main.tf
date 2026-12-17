@@ -235,7 +235,7 @@ resource "coder_agent" "main" {
 }
 
 # 1.x takes the work order as an ephemeral workspace secret. This template
-# needs Coder 2.39.0 and Agent Relay v0.16.0 or newer.
+# needs Coder 2.39.0 and Agent Relay v0.16.0 or newer; v0.18.0 is recommended.
 # https://registry.coder.com/modules/coder/agent-relay-claude-code
 module "claude_code_runner" {
   count    = local.self_hosted_provider == "claude" ? 1 : 0

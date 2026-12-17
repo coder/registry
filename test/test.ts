@@ -51,6 +51,33 @@ export const runContainer = async (
   return containerID.trim();
 };
 
+/**
+ * Builds `image` with jq on PATH and returns the tag. The binary is copied
+ * from the official static jq image instead of installed with apt-get: inside
+ * a test, a slow Ubuntu mirror stalled the install past the timeout. Docker
+ * caches the build, so repeat calls take well under a second.
+ */
+export const withJq = async (image: string): Promise<string> => {
+  const tag = `registry-test/jq:${image.replace(/[/:]/g, "-")}`;
+  const dockerfile = `FROM ${image}
+COPY --from=ghcr.io/jqlang/jq:1.8.2 /jq /usr/local/bin/jq
+`;
+  const proc = spawn(["docker", "build", "-q", "-t", tag, "-"], {
+    stdin: new Blob([dockerfile]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    readableStreamToText(proc.stdout),
+    readableStreamToText(proc.stderr),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new Error(`docker build ${tag} failed:\n${stdout}${stderr}`);
+  }
+  return tag;
+};
+
 export const removeContainer = async (id: string) => {
   const proc = spawn(["docker", "rm", "-f", id], {
     stderr: "pipe",
