@@ -7,6 +7,15 @@ $log = 'C:\coder\bootstrap.log'
 function Log($m) { Add-Content -Path $log -Value ("{0} {1}" -f (Get-Date -Format s), $m) }
 Log 'bootstrap start'
 
+# Block RDP, the Web RDP gateway, and WinRM from the network before anything
+# else. Web RDP and port forwarding reach them through localhost, which
+# Windows Firewall does not filter.
+try {
+  $rule = 'Coder: block remote RDP and gateway'
+  Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  New-NetFirewallRule -DisplayName $rule -Direction Inbound -Action Block -Protocol TCP -LocalPort 3389,7171,5985,5986 -ErrorAction Stop | Out-Null
+} catch { Log "firewall rule failed: $_" }
+
 try {
   $max = (Get-PartitionSupportedSize -DriveLetter C -ErrorAction Stop).SizeMax
   $cur = (Get-Partition -DriveLetter C -ErrorAction Stop).Size
@@ -36,6 +45,16 @@ while ((Get-Date) -lt $deadline) {
 if (-not ($cfg.ContainsKey('CODER_AGENT_TOKEN') -and $cfg.ContainsKey('CODER_AGENT_URL'))) {
   Log 'no init.env found on any CD-ROM drive; exiting'
   exit 0
+}
+
+# The golden image has a random password that nobody knows. Set the
+# workspace password before the agent starts.
+if ($cfg.ContainsKey('ADMIN_PASSWORD') -and $cfg['ADMIN_PASSWORD']) {
+  try {
+    $pw = ConvertTo-SecureString $cfg['ADMIN_PASSWORD'] -AsPlainText -Force
+    Set-LocalUser -Name Administrator -Password $pw -ErrorAction Stop
+    Log 'set Administrator password'
+  } catch { Log "set password failed: $_" }
 }
 $url = $cfg['CODER_AGENT_URL'].TrimEnd('/')
 Log "url=$url"

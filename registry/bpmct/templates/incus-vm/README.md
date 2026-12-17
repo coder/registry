@@ -101,10 +101,12 @@ Open the Web RDP app, or use `coder ssh`.
 
 ![A Windows Server 2022 workspace in Web RDP](../../.images/incus-vm-windows.png)
 
-Each workspace gets a random `Administrator` password. The windows-rdp module sets it at each start, and the workspace page shows it in the resource metadata.
+Each workspace gets a random `Administrator` password. The template puts it on the seed ISO, the scheduled task sets it at each boot before the agent starts, and the workspace page shows it in the resource metadata.
+
+The install uses the public password `coderRDP!` from `autounattend.xml`. At the end of the build, `setup.cmd` replaces it with a random password, so the published image has no known password. The image also turns off WinRM. At each boot, a Windows Firewall rule blocks RDP (3389), the Web RDP gateway (7171), and WinRM (5985, 5986) from the network. Web RDP and `coder port-forward` reach these ports through localhost.
 
 > [!WARNING]
-> The golden image uses the public password `coderRDP!` until the agent sets the workspace password at the first start. The Web RDP gateway on port 7171 needs no login and serves the password. At each start, the template adds a Windows Firewall rule that blocks ports 3389 and 7171 from the network, but the ports are open until that rule is in place. Do not expose the VMs, and use an Incus network that blocks traffic between workspaces.
+> Images built before these changes keep the `coderRDP!` password until the agent connects. Build the image again. The Web RDP gateway on port 7171 needs no login and serves the password, so do not expose the VMs, and use an Incus network that blocks traffic between workspaces.
 
 > [!NOTE]
 > The golden image does not use Sysprep. All workspaces have the same hostname and machine SID. Do not join them to a domain. The evaluation ISO gives a license for 180 days.
