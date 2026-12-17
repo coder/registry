@@ -21,6 +21,8 @@ module "browserbox" {
 }
 ```
 
+Before the first apply you need a Docker daemon inside the workspace, a BrowserBox license key and a wildcard access URL on your Coder deployment. See [Requirements](#requirements) below, [Docker in workspaces](https://coder.com/docs/admin/templates/extending-templates/docker-in-workspaces) for the daemon, and [browserbox.io](https://browserbox.io) for a license.
+
 > [!IMPORTANT]
 > BrowserBox is commercial software (Bring Your Own License / BYOL). This module pulls the official container image and does not start without your own license key and explicit agreement (`accept_agreement = true`) to the [DOSAYGO Terms](https://dosaygo.com/terms.txt) and [BrowserBox License](https://github.com/BrowserBox/BrowserBox/blob/main/LICENSE.md). Obtain a commercial license or a 7-day evaluation at [browserbox.io](https://browserbox.io).
 
@@ -30,6 +32,7 @@ module "browserbox" {
 - An x86_64 Linux workspace with a Docker daemon **running inside the workspace** (the workspace host's own daemon, Docker Engine inside a Sysbox workspace container, or rootless Docker with `docker_host` set to its socket), and at least 4 GB RAM. A daemon on another host is not supported: the container port is published on the workspace's loopback and the license key file and `data_dir` are bind-mounted on the daemon's host.
 - A BrowserBox license key in `license_key_file` (recommended, so the key stays out of Terraform state) or `license_key` (sensitive, injected with `coder_env` as `BROWSERBOX_LICENSE_KEY`).
 - Subdomain apps need a wildcard access URL on the Coder deployment (`subdomain = true`, the default).
+- No sudo: the module's install, start and stop scripts do not call `sudo`, and `sudoless = true` (the default) tells BrowserBox to skip its own sudo and renice calls.
 
 ## Host settings
 
@@ -127,6 +130,8 @@ With default settings the module and container contact only:
 
 - `ghcr.io` (`ghcr.io/browserbox/browserbox:21.1.7@sha256:420aca07df4a57fdf2ebdc6a65bf7173d6b51a2b79fc93911da310f74136bcba`): pulled during install when `pull_image = true`.
 - `license.dosaygo.com`: contacted by the container at runtime to validate the license key.
+
+For a restricted network: `ghcr.io` is not needed when you use your own image and `pull_image = false` (see [Air-gapped or pre-loaded images](#air-gapped-or-pre-loaded-images)). The module has no input to change the license address, so a restricted network has to allow `license.dosaygo.com`. The module's own Terraform source, `registry.coder.com/coder/coder-utils/coder`, is fetched by `terraform init`, not by the workspace.
 
 ## Troubleshooting
 
