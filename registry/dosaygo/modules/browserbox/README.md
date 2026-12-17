@@ -64,7 +64,7 @@ The container is stopped with `docker stop --time 300` and then removed, both wh
 
 ## Several workspaces
 
-Each workspace needs its own Docker daemon, so the default container name `browserbox` and port `8080` cannot collide between workspaces. Two modules in one workspace need different `container_name`, `port` and `slug`.
+Each workspace needs its own Docker daemon, so the default container name `browserbox` and port `8080` cannot collide between workspaces. A workspace supports one BrowserBox module. Two instances in the same workspace would share the module directory, the start script and its logs, the sync names and, by default, the data directory, so they overwrite each other.
 
 ## External TLS and multiple origins
 
