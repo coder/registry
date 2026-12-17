@@ -27,7 +27,7 @@ describe("rex", async () => {
     const stdout = output.stdout.join("\n");
     expect(output.exitCode).toBe(0);
     expect(stdout).toContain("Checksum verified.");
-    expect(stdout).toContain("rex 1.0.1");
+    expect(stdout).toContain("rex 1.0.2-preview.3");
     expect(stdout).toContain("Rex server is running.");
   }, 120000);
 
@@ -45,7 +45,7 @@ describe("rex", async () => {
     const stdout = output.stdout.join("\n");
     expect(output.exitCode).toBe(0);
     expect(stdout).toContain("(amd64-musl)");
-    expect(stdout).toContain("rex 1.0.1");
+    expect(stdout).toContain("rex 1.0.2-preview.3");
   }, 120000);
 
   it("takes back saved sessions when the machine ID changes", async () => {

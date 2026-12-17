@@ -17,7 +17,7 @@ variable "agent_id" {
 variable "rex_version" {
   type        = string
   description = "The Rex version to install. Use a version pinned by this module, or \"latest\" for the newest release on var.channel. Any other version needs download_url."
-  default     = "1.0.1"
+  default     = "1.0.2-preview.3"
 }
 
 variable "channel" {
@@ -64,13 +64,45 @@ variable "restore" {
   default     = true
 }
 
+variable "pair_phone" {
+  type        = bool
+  description = "Add a Pair phone app that runs `rex pair` in the web terminal, so Rex for iPhone and iPad can pair with the workspace through Rex's relays. Needs a Rex build with pairing (1.0.2-preview.3 or later)."
+  default     = true
+}
+
+variable "order" {
+  type        = number
+  description = "The order of the Pair phone app in the workspace UI."
+  default     = null
+}
+
+variable "group" {
+  type        = string
+  description = "The group of the Pair phone app in the workspace UI."
+  default     = null
+}
+
 data "coder_workspace" "me" {}
 
 locals {
-  # Release commits and archive checksums from https://blob.superlogical.com/api/releases/rex/stable.
+  icon = "/icon/rex.svg"
+  # Release commits and archive checksums from https://blob.superlogical.com/api/releases/rex/<channel>.
   pinned = {
+    "1.0.2-preview.3" = {
+      channel = "preview"
+      pairing = true
+      commit  = "b74a3a36ea94fa14b30a6891bec2f6f7016a647d"
+      sha256 = {
+        "amd64"      = "b60c93aea4073f28208ea5fedc09d151e5b949c677b26930eb3b20ce37af6dd9"
+        "arm64"      = "0342446fd7defbb69950a6ce10360642bae632931e67a04378e0ae598cfd54c9"
+        "amd64-musl" = "faa034077ad72d73d657dcc863237a9b11bdb5a3ae035aeaafbc2a9a817fe0b4"
+        "arm64-musl" = "1c075ccb320c7fc9d12141b2bf11e539d044301a6989535ddc00bafc6f4c6c41"
+      }
+    }
     "1.0.1" = {
-      commit = "fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0"
+      channel = "stable"
+      pairing = false
+      commit  = "fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0"
       sha256 = {
         "amd64"      = "5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac"
         "arm64"      = "8668f9a895c444e18c6df83094e290cdb920c5ae7cbc92eb4d3e12fc10d05cea"
@@ -85,10 +117,11 @@ locals {
 resource "coder_script" "rex" {
   agent_id     = var.agent_id
   display_name = "Rex"
-  icon         = "https://raw.githubusercontent.com/coder/registry/main/.icons/rex.svg"
+  icon         = local.icon
   script = templatefile("${path.module}/run.sh", {
     VERSION         = var.rex_version,
     CHANNEL         = var.channel,
+    PINNED_CHANNEL  = local.pinned_release == null ? "" : local.pinned_release.channel,
     PINNED_COMMIT   = local.pinned_release == null ? "" : local.pinned_release.commit,
     PINNED_SHA256   = local.pinned_release == null ? "" : join(" ", [for k, v in local.pinned_release.sha256 : "${k}=${v}"]),
     DOWNLOAD_URL    = var.download_url,
@@ -97,6 +130,7 @@ resource "coder_script" "rex" {
     SKILL_AGENTS    = join(" ", var.skill_agents),
     RESTORE         = var.restore,
     WORKSPACE_HOST  = "${data.coder_workspace.me.name}.coder",
+    PAIR_PHONE      = var.pair_phone,
   })
   run_on_start = true
 
@@ -104,6 +138,25 @@ resource "coder_script" "rex" {
     precondition {
       condition     = var.download_url != "" || var.rex_version == "latest" || local.pinned_release != null
       error_message = "rex_version \"${var.rex_version}\" is not pinned by this module. Use \"latest\", a pinned version (${join(", ", keys(local.pinned))}), or set download_url."
+    }
+  }
+}
+
+resource "coder_app" "pair_phone" {
+  count        = var.pair_phone ? 1 : 0
+  agent_id     = var.agent_id
+  slug         = "rex-pair"
+  display_name = "Pair phone"
+  icon         = local.icon
+  order        = var.order
+  group        = var.group
+  # The pairing link works until this command exits, so closing the terminal closes it.
+  command = "\"$HOME/.local/bin/rex\" pair --name ${data.coder_workspace.me.name}"
+
+  lifecycle {
+    precondition {
+      condition     = local.pinned_release == null || try(local.pinned_release.pairing, false)
+      error_message = "Rex ${var.rex_version} cannot pair a phone. Use rex_version \"1.0.2-preview.3\" or later, or set pair_phone = false."
     }
   }
 }

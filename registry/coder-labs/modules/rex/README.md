@@ -1,14 +1,14 @@
 ---
 display_name: Rex
-description: Run a Rex server in the workspace, so Rex for Mac shows its sessions next to your other machines.
+description: Open your workspace's terminals and agents in Rex, from your phone, your Mac, or any other machine, next to your local terminals.
 icon: ../../../../.icons/rex.svg
 verified: false
-tags: [terminal, helper, agent, cli]
+tags: [terminal, helper, agent, cli, mobile]
 ---
 
 # Rex
 
-Run a [Rex](https://www.superlogical.com/rex) server in your workspace. Rex is a terminal and multiplexer from Superlogical. With this module, your workspace shows up in Rex for Mac next to the terminals on your laptop. Its sessions keep running when your connection drops, and they come back after the workspace restarts.
+Pick up your workspace from your phone, your MacBook, or any other machine. [Rex](https://www.superlogical.com/rex) is a terminal and multiplexer from Superlogical with apps for Mac, iPhone, and iPad. This module runs a Rex server in the workspace, so the workspace shows up in Rex next to the terminals on your laptop. Its sessions and AI agents keep running when you close the laptop or lose the connection, and they come back after the workspace restarts.
 
 ```tf
 module "rex" {
@@ -19,15 +19,27 @@ module "rex" {
 }
 ```
 
-When the workspace starts, the module:
+## Why Rex
 
-1. Installs a pinned `rex` into `~/.local/bin` and checks its SHA-256. It needs no root, and it picks the musl build on Alpine.
-2. Starts a persistent Rex server (`rex server start`). Containers have no systemd, so the module starts the server, not a service.
-3. Runs `rex skill setup`, so Claude Code and the other agent CLIs in the workspace can use Rex, and Claude Code resumes after a restart.
+Rex shows every machine's sessions in one list, with a status for each agent. A Coder workspace already keeps your work running after you disconnect. With Rex, you can see and pick it up from wherever you are:
 
-## Connect from Rex for Mac
+- **From your phone.** Check on Claude Code or Codex from your iPhone, answer its question, and leave it running. Pairing goes through Rex's relays, so you need no VPN, no Tailscale, and no open port.
+- **From your Mac.** Rex for Mac connects over Coder SSH, the same way your IDE does.
+- **Sessions that last.** Sessions, tabs, and panes come back after a workspace restart, and Claude Code comes back in the same conversation.
 
-Rex for Mac connects over SSH through Coder, so you open no ports and need no Tailscale.
+## Connect from your phone
+
+Rex for iPhone and iPad pairs with the workspace once, and then reaches it from anywhere.
+
+1. In the workspace, open the **Pair phone** app. It runs `rex pair` in a web terminal and shows a QR code.
+2. In Rex on your phone, choose **Remote Hosts**, **Add Host**, then **Pair via QR Code**, and scan the code.
+3. Check that the 6-digit code on the phone matches the one in the terminal, and allow it.
+
+The workspace is now in your phone's host list. The pairing link works for 5 minutes, or until you close the terminal. To see or remove paired devices, run `rex pair list` and `rex pair remove <name>` in the workspace.
+
+## Connect from your Mac
+
+Rex for Mac connects over SSH through Coder.
 
 1. On your Mac, run `coder config-ssh` once, or use [Coder Desktop](https://coder.com/docs/workspaces/desktop).
 2. In Rex for Mac, choose **Add Remote Host…** and enter `ssh://<workspace>.coder`.
@@ -38,18 +50,23 @@ To check the connection from a terminal on your Mac:
 rex -S ssh://my-workspace.coder ls
 ```
 
-The module links `rex` into the directory that Coder adds to the `PATH` of every SSH session, so Rex finds it over a non-interactive SSH connection.
+The module links `rex` into the directory that Coder adds to the `PATH` of every SSH session, so Rex finds it over a non-interactive SSH connection. Any machine with the `rex` CLI and Coder SSH connects the same way.
 
-> [!NOTE]
-> This module does not set up Rex for iPhone and iPad yet. Rex for iPhone and iPad cannot use Coder SSH. Today they connect over Tailscale, which this module does not configure.
+## What the module does
+
+When the workspace starts, the module:
+
+1. Installs a pinned `rex` into `~/.local/bin` and checks its SHA-256. It needs no root, and it picks the musl build on Alpine.
+2. Starts a persistent Rex server (`rex server start`). Containers have no systemd, so the module starts the server, not a service.
+3. Runs `rex skill setup`, so Claude Code and the other agent CLIs in the workspace can use Rex, and Claude Code resumes after a restart.
 
 ## Sessions after a restart
 
-Rex saves sessions in `~/.local/state/rex`. Keep the home directory on a persistent volume, as most templates do, and the sessions, tabs, and panes come back when the workspace starts again. Claude Code comes back in the same conversation. Other programs come back as a shell in the same directory.
+Rex saves sessions in `~/.local/state/rex`. Keep the home directory on a persistent volume, as most templates do, and the sessions come back when the workspace starts again. Programs other than Claude Code come back as a shell in the same directory.
 
 Rex keys saved sessions by the machine ID, which can change when a workspace container is recreated. When no Rex server is running yet, the module lets the workspace take its saved sessions back. Set `restore = false` to start with no sessions.
 
-## Examples
+## Customize
 
 ### Set up only some agents
 
@@ -65,6 +82,21 @@ module "rex" {
 
 Place the module after the agent modules, so their config exists when `rex skill setup` runs.
 
+### Mac only, on the stable release
+
+Phone pairing needs Rex 1.0.2, which is a preview build today. To use the stable 1.0.1 release, turn the Pair phone app off:
+
+```tf
+module "rex" {
+  count       = data.coder_workspace.me.start_count
+  source      = "registry.coder.com/coder-labs/rex/coder"
+  version     = "1.0.0"
+  agent_id    = coder_agent.main.id
+  rex_version = "1.0.1"
+  pair_phone  = false
+}
+```
+
 ### Install from a mirror
 
 ```tf
@@ -73,9 +105,9 @@ module "rex" {
   source          = "registry.coder.com/coder-labs/rex/coder"
   version         = "1.0.0"
   agent_id        = coder_agent.main.id
-  rex_version     = "1.0.1"
-  download_url    = "https://mirror.example.com/rex/1.0.1/rex-linux-amd64.tar.gz"
-  download_sha256 = "5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac"
+  rex_version     = "1.0.2-preview.3"
+  download_url    = "https://mirror.example.com/rex/1.0.2-preview.3/rex-linux-amd64.tar.gz"
+  download_sha256 = "b60c93aea4073f28208ea5fedc09d151e5b949c677b26930eb3b20ce37af6dd9"
 }
 ```
 
@@ -93,3 +125,19 @@ module "rex" {
 ```
 
 Rex publishes only the newest archive in each channel, so `latest` changes over time. Pin a version for repeatable workspaces.
+
+## Network
+
+The module opens no port. It contacts:
+
+- `blob.superlogical.com`, to download Rex when the workspace starts (and to read the release list with `rex_version = "latest"`). With `download_url`, it contacts only your mirror.
+- Rex's relays, for phone pairing and for the phone's connection afterwards. Rex for Mac over Coder SSH does not use them.
+
+In a restricted network, install from a mirror and set `pair_phone = false`. For the hosts that Coder itself contacts, see [Air-gapped deployments](https://coder.com/docs/install/airgap).
+
+## Limits
+
+- Phone pairing needs a preview build of Rex until Superlogical ships 1.0.2 as stable.
+- Rex is closed source. Its apps run on Mac, iPhone, and iPad. A Windows client is in alpha, and there is no Linux client.
+- A paired phone can use the Rex server as the workspace user until you remove it with `rex pair remove`.
+- The `rex` CLI runs on Linux `amd64` and `arm64`.

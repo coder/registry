@@ -4,6 +4,7 @@ set -euo pipefail
 
 VERSION="${VERSION}"
 CHANNEL="${CHANNEL}"
+PINNED_CHANNEL="${PINNED_CHANNEL}"
 PINNED_COMMIT="${PINNED_COMMIT}"
 PINNED_SHA256="${PINNED_SHA256}"
 DOWNLOAD_URL="${DOWNLOAD_URL}"
@@ -12,6 +13,7 @@ SETUP_SKILL="${SETUP_SKILL}"
 SKILL_AGENTS="${SKILL_AGENTS}"
 RESTORE="${RESTORE}"
 WORKSPACE_HOST="${WORKSPACE_HOST}"
+PAIR_PHONE="${PAIR_PHONE}"
 
 RELEASES_URL="https://blob.superlogical.com/api/releases/rex"
 DOWNLOADS_URL="https://blob.superlogical.com/download/rex"
@@ -86,7 +88,7 @@ elif [ "$${VERSION}" = "latest" ]; then
   WANT_SHA256="$(printf '%s' "$${ARTIFACT}" | grep -o '"sha256":"[^"]*"' | cut -d'"' -f4)"
 else
   WANT_VERSION="$${VERSION}"
-  URL="$${DOWNLOADS_URL}/stable/$${PINNED_COMMIT}/rex-linux-$${ARCH}.tar.gz"
+  URL="$${DOWNLOADS_URL}/$${PINNED_CHANNEL}/$${PINNED_COMMIT}/rex-linux-$${ARCH}.tar.gz"
   for pair in $${PINNED_SHA256}; do
     if [ "$${pair%%=*}" = "$${ARCH}" ]; then
       WANT_SHA256="$${pair#*=}"
@@ -156,3 +158,6 @@ if [ "$${SETUP_SKILL}" = "true" ]; then
 fi
 
 echo "Rex server is running. In Rex for Mac, add the remote host ssh://$${WORKSPACE_HOST} (after coder config-ssh)."
+if [ "$${PAIR_PHONE}" = "true" ]; then
+  echo "To use Rex on iPhone or iPad, open the Pair phone app in this workspace and scan its code."
+fi
