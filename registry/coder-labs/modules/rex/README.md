@@ -35,6 +35,8 @@ Rex for iPhone and iPad pairs with the workspace once, and then reaches it from 
 2. In Rex on your phone, choose **Remote Hosts**, **Add Host**, then **Pair via QR Code**, and scan the code.
 3. Check that the 6-digit code on the phone matches the one in the terminal, and allow it.
 
+If the code doesn't scan, copy the `rex://pair` link that the terminal prints below the code, and paste it in **Add Host** on the phone.
+
 The workspace is now in your phone's host list. The pairing link works for 5 minutes, or until you close the terminal. To see or remove paired devices, run `rex pair list` and `rex pair remove <name>` in the workspace.
 
 ## Connect from your Mac
