@@ -159,12 +159,17 @@ locals {
   custom_ports = local.custom ? [for p in jsondecode(data.coder_parameter.custom_ports[0].value) : tonumber(p)] : []
 
   # A host is an exact name with a dot, or "*." and at least two more
-  # labels. Substrate accepts no other wildcard and no IP address. Cluster
-  # and internal suffixes are blocked, because the gateway resolves names
-  # in the cluster.
+  # labels. Substrate accepts no other wildcard and no IP address. The
+  # gateway resolves names in the Substrate cluster and may apply its DNS
+  # search domains, so "<service>.<namespace>" can reach a cluster
+  # service. The last label must therefore look like a public TLD: letters
+  # only, or an "xn--" IDN label. That rejects every namespace name with a
+  # hyphen or digit, and the blocked suffixes reject "default" and the
+  # internal names. Keep this rule the same as validHost in
+  # bridge/cmd/coder-bridge.
   host_label       = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
-  host_pattern     = "^(\\*\\.)?(${local.host_label}\\.)+[a-z][a-z0-9-]*[a-z0-9]$"
-  blocked_suffixes = ["localhost", "local", "internal", "cluster.local", "svc", "localdomain"]
+  host_pattern     = "^(\\*\\.)?(${local.host_label}\\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$"
+  blocked_suffixes = ["localhost", "local", "internal", "cluster.local", "svc", "localdomain", "default"]
   custom_bad = [
     for h in local.custom_hosts : h
     if !can(regex(local.host_pattern, h)) ||

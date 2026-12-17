@@ -55,15 +55,7 @@ These are our measurements on one test host:
 - **A workspace image** built from [`build/Dockerfile`](https://github.com/coder/registry/blob/main/registry/coder-labs/templates/kubernetes-substrate/build/Dockerfile). It needs a base image with the Coder agent at `/usr/local/bin/coder`, at a version that matches your Coder server, and a `coder` user with UID 1000. The [Plain Sandbox (Kubernetes)](https://registry.coder.com/templates/coder-labs/kubernetes-sandboxed) image works.
 - **Coder Premium** for prebuilds. Without it, set `prebuild_instances` to `0`.
 
-## Variables
-
-| Variable             | Default                                                | Description                                                                  |
-| -------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `namespace`          | `coder-substrate`                                      | Namespace in the Coder cluster that coder-bridge reads.                      |
-| `prebuild_instances` | `1`                                                    | Prebuilt workspaces for each preset. Each one keeps a Substrate worker busy. |
-| `kube_api_url`       | `https://kubernetes.default.svc`                       | Kubernetes API of the Coder cluster.                                         |
-| `kube_token_path`    | `/var/run/secrets/kubernetes.io/serviceaccount/token`  | File with the provisioner's token for that API.                              |
-| `kube_ca_path`       | `/var/run/secrets/kubernetes.io/serviceaccount/ca.crt` | File with the CA certificate of that API.                                    |
+## Actor size and image
 
 The actor size (2 CPUs and 4 GiB) and the image are set in [`cluster/actor-template.yaml`](https://github.com/coder/registry/blob/main/registry/coder-labs/templates/kubernetes-substrate/cluster/actor-template.yaml), not in the template.
 
@@ -80,7 +72,7 @@ Users pick a profile in the **Network isolation** dropdown when they create a wo
 
 The egress gateway is outside the microVM, so nothing in the workspace can turn it off. It allows HTTPS on port 443 without decrypting it, and HTTP on port 80 if the profile has it. It blocks IP addresses, UDP, ICMP, SSH, DNS for other names, cloud metadata, and the cluster. There is no Public internet profile, because Substrate rules must name each host.
 
-With Custom, `*.example.com` allows `www.example.com`, not `example.com`. The form rejects IP addresses, names without a dot, `*.com`, and names that end in `.local`, `.internal`, `.svc`, or `cluster.local`. The build checks the same rules again. The host lists for the other profiles are in `local.profiles` in `main.tf`.
+With Custom, `*.example.com` allows `www.example.com`, not `example.com`. The form rejects IP addresses, names without a dot, `*.com`, names whose last label has a digit or a hyphen (except an `xn--` label), and names that end in `.default`, `.local`, `.internal`, `.svc`, or `cluster.local`. These rules stop `<service>.<namespace>` names, which the gateway can resolve in the Substrate cluster. They do not stop a namespace whose name has only letters, other than `default`, so do not create one in the Substrate cluster. The build and coder-bridge check the same rules again. The host lists for the other profiles are in `local.profiles` in `main.tf`.
 
 ## Limits
 

@@ -146,7 +146,7 @@ run "custom_rejects_bad_hosts" {
   }
   override_data {
     target = data.coder_parameter.custom_hosts
-    values = { value = "[\"10.0.0.1\", \"*.com\", \"api.svc\", \"metadata.internal\", \"ok.example.com\"]" }
+    values = { value = "[\"10.0.0.1\", \"*.com\", \"api.svc\", \"metadata.internal\", \"kubernetes.default\", \"coder-bridge.coder-bridge\", \"ok.example.com\"]" }
   }
   override_data {
     target = data.coder_parameter.custom_ports
@@ -154,7 +154,7 @@ run "custom_rejects_bad_hosts" {
   }
 
   assert {
-    condition     = local.custom_bad == ["10.0.0.1", "*.com", "api.svc", "metadata.internal"]
+    condition     = local.custom_bad == ["10.0.0.1", "*.com", "api.svc", "metadata.internal", "kubernetes.default", "coder-bridge.coder-bridge"]
     error_message = "Custom must reject IP addresses, top-level wildcards, and cluster names."
   }
 

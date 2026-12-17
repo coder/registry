@@ -70,8 +70,8 @@ Keep the keys out of Git.
 Build both images on the host from the template directory, and push them to `localhost:5001`. Copy `kubectl-ate` into the template directory first for the bridge image.
 
 ```sh
-docker build -f build/Dockerfile --build-arg BASE= image \
-  BRIDGE_CA="$(cat bridge-ca.crt)" -t localhost:5001/coder-workspace:v1 . < base > --build-arg
+docker build -f build/Dockerfile --build-arg BASE='<base image>' \
+  --build-arg BRIDGE_CA="$(cat bridge-ca.crt)" -t localhost:5001/coder-workspace:v1 .
 docker build -f build/Dockerfile.bridge -t localhost:5001/coder-bridge:v1 .
 docker push localhost:5001/coder-workspace:v1
 docker push localhost:5001/coder-bridge:v1
@@ -121,7 +121,7 @@ coder templates push kubernetes-substrate -d ..
 ## Security model
 
 - **Kernel:** each workspace is a Cloud Hypervisor microVM with its own kernel, inside a worker Pod.
-- **Network:** the egress gateway is outside the microVM. It allows only the host names and ports in the actor's policy, plus the Coder front and the broker. It resolves names itself, so a forged server name or a forced IP address does not reach another host. Rules cannot name IP addresses, so cloud metadata, the cluster, and other actors are not reachable.
+- **Network:** the egress gateway is outside the microVM. It allows only the host names and ports in the actor's policy, plus the Coder front and the broker. It resolves names itself, so a forged server name or a forced IP address does not reach another host. Rules cannot name IP addresses, so cloud metadata, the cluster, and other actors are not reachable. The gateway may resolve `<service>.<namespace>` with the cluster's DNS search domains, so the template rejects a Custom host whose last label could be a namespace: `default`, or a label with a digit or a hyphen. Do not create a namespace whose name has only letters.
 - **Credentials:** the workspace never has a Substrate or Kubernetes credential. It has only its own agent token, from the broker. The broker checks a signed token for the actor that the gateway adds, and returns only that actor's agent token.
 - **coder-bridge:** it has a read-only token for one namespace in the Coder cluster and the editor role in one atespace. A NetworkPolicy lets only the egress gateway reach it.
 - **Users:** the shell runs as UID 1000 with no capabilities and no `sudo`. Only coder-boot has `CHOWN`, `SETUID`, and `SETGID`, which the actor template adds. Substrate starts the container as root and shows image files as owned by root, so coder-boot gives `/home/coder` to UID 1000 once, in the golden actor, and starts the agent as that user.

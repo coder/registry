@@ -33,6 +33,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -616,6 +617,7 @@ func (b *bridge) readWorkspaces(k *kubeClient) (map[string]workspace, error) {
 		}
 		var hosts []string
 		_ = json.Unmarshal([]byte(cm.Data["hosts"]), &hosts)
+		hosts = validHosts(hosts)
 		ports := []int{443}
 		if p := cm.Data["ports"]; p != "" {
 			ports = nil
@@ -657,4 +659,39 @@ func (b *bridge) policyYAML(hosts []string, ports []int) string {
 		}
 	}
 	return sb.String()
+}
+
+// hostPattern and blockedSuffixes match host_pattern and blocked_suffixes
+// in main.tf. The gateway may resolve names with the cluster's DNS search
+// domains, so the last label must look like a public TLD, and "default"
+// and internal suffixes are blocked.
+var (
+	hostPattern     = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$`)
+	blockedSuffixes = []string{"localhost", "local", "internal", "cluster.local", "svc", "localdomain", "default"}
+)
+
+// validHost reports whether h is a host name that the egress policy may
+// allow. Terraform rejects other names at create; this check keeps a
+// ConfigMap written by other means from opening the cluster.
+func validHost(h string) bool {
+	if !hostPattern.MatchString(h) {
+		return false
+	}
+	for _, b := range blockedSuffixes {
+		if h == b || strings.HasSuffix(h, "."+b) {
+			return false
+		}
+	}
+	return true
+}
+
+// validHosts returns the hosts that pass validHost.
+func validHosts(hosts []string) []string {
+	var ok []string
+	for _, h := range hosts {
+		if validHost(h) {
+			ok = append(ok, h)
+		}
+	}
+	return ok
 }
