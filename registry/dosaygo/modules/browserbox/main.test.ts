@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { runTerraformInit, terraformBinary } from "~test";
 
 const DEFAULT_IMAGE =
-  "ghcr.io/browserbox/browserbox:21.1.6@sha256:6babe0e86d03500a9cb5d8987489c84897c035c4119817502bd2fa0b6b5517c8";
+  "ghcr.io/browserbox/browserbox:21.1.7@sha256:420aca07df4a57fdf2ebdc6a65bf7173d6b51a2b79fc93911da310f74136bcba";
 const TEST_LICENSE_KEY = "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-1111-2222";
 const TEST_LOGIN_TOKEN = "0123456789abcdef0123456789abcdef";
 const CHROME_SECCOMP_IN_IMAGE =
