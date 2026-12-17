@@ -10,6 +10,19 @@ tags: [browser, isolation, chromium, docker]
 
 Run [BrowserBox](https://browserbox.io) remote browser isolation in a Coder workspace. Real Chromium runs in a container (`ghcr.io/browserbox/browserbox:21.1.7`) started with the workspace's own Docker daemon, and its viewer opens as a Coder app.
 
+```tf
+module "browserbox" {
+  count            = data.coder_workspace.me.start_count
+  source           = "registry.coder.com/dosaygo/browserbox/coder"
+  version          = "1.0.2"
+  agent_id         = coder_agent.main.id
+  accept_agreement = true
+  license_key_file = "/run/secrets/browserbox-license.key"
+}
+```
+
+Before the first apply you need a Docker daemon inside the workspace, a BrowserBox license key and a wildcard access URL on your Coder deployment. See [Requirements](#requirements) below, [Docker in workspaces](https://coder.com/docs/admin/templates/extending-templates/docker-in-workspaces) for the daemon, and [browserbox.io](https://browserbox.io) for a license.
+
 ## Clipboard and file transfers
 
 The remote browser runs inside the workspace container; web pages and the browser profile stay there while the viewer receives the rendered session. Copy, paste, downloads, and uploads are **allowed by default** when no policy is configured. BrowserBox can deny each action. A screen photo, screenshot, or transcription can still capture visible content.
@@ -24,19 +37,6 @@ docker exec -u bbuser browserbox bbx policy check --action downloads
 ```
 
 The checks return exit code 2 for deny. Restart the workspace to start a new session with the policy. The user policy is stored under `data_dir` and persists across container recreation. To deny paste or uploads too, set `featureControls.paste` or `featureControls.uploads` to `deny` in the same policy. See the [policy guide](https://docs.browserbox.io/policy/) for validation, other controls and limits. Test the controls in your own deployment before relying on them.
-
-```tf
-module "browserbox" {
-  count            = data.coder_workspace.me.start_count
-  source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.0.1"
-  agent_id         = coder_agent.main.id
-  accept_agreement = true
-  license_key_file = "/run/secrets/browserbox-license.key"
-}
-```
-
-Before the first apply you need a Docker daemon inside the workspace, a BrowserBox license key and a wildcard access URL on your Coder deployment. See [Requirements](#requirements) below, [Docker in workspaces](https://coder.com/docs/admin/templates/extending-templates/docker-in-workspaces) for the daemon, and [browserbox.io](https://browserbox.io) for a license.
 
 > [!IMPORTANT]
 > BrowserBox is commercial software (Bring Your Own License / BYOL). This module pulls the official container image and does not start without your own license key and explicit agreement (`accept_agreement = true`) to the [DOSAYGO Terms](https://dosaygo.com/terms.txt) and [BrowserBox License](https://github.com/BrowserBox/BrowserBox/blob/main/LICENSE.md). Obtain a commercial license or a 7-day evaluation at [browserbox.io](https://browserbox.io).
@@ -92,7 +92,7 @@ Each workspace needs its own Docker daemon, so the default container name `brows
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.0.1"
+  version          = "1.0.2"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
@@ -114,7 +114,7 @@ Override `image` and set `pull_image = false`. The module then runs every `docke
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.0.1"
+  version          = "1.0.2"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
