@@ -31,7 +31,71 @@ module "tailscale_aperture" {
 
 `aperture_url` is the Aperture gateway as the tailnet reaches it, for example `http://ai` with MagicDNS.
 
-The module does not configure any agent CLI. Pass its outputs to the agent modules, as in the [Claude Code](#claude-code) and [Codex](#codex) examples below.
+The module does not configure any agent CLI. Pass its outputs to the agent modules, as in the complete example below.
+
+## Complete example
+
+Claude Code and Codex call Aperture through the bridge, and Aperture holds the provider keys. Each call carries the Coder owner, workspace, and template as headers, so Aperture's log shows where it came from. Add this to a template that has a `coder_agent.main` and `data.coder_workspace.me`, after you [set up Tailscale login in Coder](#set-up-tailscale-login-in-coder):
+
+```tf
+data "coder_external_auth" "tailscale" {
+  id = "tailscale"
+}
+
+module "tailscale_aperture" {
+  count                      = data.coder_workspace.me.start_count
+  source                     = "registry.coder.com/coder-labs/tailscale-aperture/coder"
+  version                    = "0.1.0"
+  agent_id                   = coder_agent.main.id
+  tailscale_external_auth_id = data.coder_external_auth.tailscale.id
+  aperture_url               = "http://ai"
+}
+
+module "claude_code" {
+  count              = data.coder_workspace.me.start_count
+  source             = "registry.coder.com/coder/claude-code/coder"
+  version            = "5.5.3"
+  agent_id           = coder_agent.main.id
+  workdir            = "/home/coder/project"
+  anthropic_base_url = module.tailscale_aperture[0].anthropic_base_url
+
+  # Aperture adds the real key. The placeholder stops Claude Code from asking for a login.
+  api_key_helper = {
+    script = <<-EOT
+      #!/usr/bin/env sh
+      echo -
+    EOT
+  }
+}
+
+resource "coder_env" "claude_coder_headers" {
+  count    = data.coder_workspace.me.start_count
+  agent_id = coder_agent.main.id
+  name     = "ANTHROPIC_CUSTOM_HEADERS"
+  value    = module.tailscale_aperture[0].anthropic_custom_headers
+}
+
+module "codex" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/coder-labs/codex/coder"
+  version  = "5.5.2"
+  agent_id = coder_agent.main.id
+  workdir  = "/home/coder/project"
+
+  base_config_toml = <<-EOT
+    model_provider = "aperture"
+    model = "gpt-6-sol"
+
+    [model_providers.aperture]
+    name = "Aperture"
+    base_url = "${module.tailscale_aperture[0].openai_base_url}"
+    wire_api = "responses"
+    http_headers = { ${join(", ", [for k, v in module.tailscale_aperture[0].coder_headers : "\"${k}\" = \"${v}\""])} }
+  EOT
+}
+```
+
+The model names are placeholders: use models that your Aperture grants allow. To also send every call through Coder AI Gateway, see [Coder AI Gateway behind Aperture](#coder-ai-gateway-behind-aperture). The sections below explain each part.
 
 ## Set up Tailscale login in Coder
 
