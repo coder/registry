@@ -14,6 +14,9 @@ The module installs a pinned [Aperture CLI](https://github.com/tailscale/apertur
 
 The recommended setup joins the tailnet as the workspace owner, with their own Tailscale login in Coder. The template holds no Tailscale key:
 
+> [!IMPORTANT]
+> This setup needs a Tailscale external auth provider in Coder, with the ID `tailscale`. A Coder admin adds it once per deployment. If your deployment does not have one yet, follow [Set up Tailscale login in Coder](#set-up-tailscale-login-in-coder) first. To skip external auth, [join with an auth key](#join-with-an-auth-key) instead.
+
 ```tf
 data "coder_external_auth" "tailscale" {
   id = "tailscale"
@@ -99,24 +102,38 @@ The model names are placeholders: use models that your Aperture grants allow. To
 
 ## Set up Tailscale login in Coder
 
-Coder's [external auth](https://coder.com/docs/admin/external-auth) gives each workspace a one-time Tailscale auth key for the user who logged in, so the device belongs to the workspace owner. Each developer must be a user in the tailnet.
+The recommended setup uses Coder [external auth](https://coder.com/docs/admin/external-auth) with a Tailscale OAuth app. When a user logs in with Tailscale on the create page, Tailscale gives Coder a single-use auth key for that user, so the device belongs to the workspace owner. Each developer must be a user in the tailnet.
 
-1. A tailnet admin creates a [Tailscale OAuth app](https://tailscale.com/docs/features/oauth-apps/device-provisioning) with the scope `auth_keys:create:once` and the redirect URI `https://<your Coder URL>/external-auth/tailscale/callback`.
-1. A Coder admin adds it as an external auth provider:
+To check whether your deployment already has the provider, open **Account settings > External Authentication** in Coder. If Tailscale is listed, skip to step 3. You need a tailnet admin for step 1 and a Coder admin for step 2.
+
+1. **Create a Tailscale OAuth app.** Tailscale creates OAuth apps through its API, with an [API access token](https://tailscale.com/kb/1101/api) from the admin console (**Settings > Keys**). Use the scope `auth_keys:create:once` and Coder's callback as the redirect URI. See Tailscale's [device provisioning with OAuth apps](https://tailscale.com/docs/features/oauth-apps/device-provisioning) for details.
+
+   ```shell
+   curl -X POST -u "$TS_API_TOKEN:" -H 'Content-Type: application/json' \
+     https://api.tailscale.com/api/v2/tailnet/-/oauth-apps \
+     -d '{"name":"coder-workspaces","redirectUris":["https://coder.example.com/external-auth/tailscale/callback"],"scopes":["auth_keys:create:once"]}'
+   ```
+
+   The response has the app's client ID (`id`) and client secret (`clientSecret`). Keep the secret safe; Tailscale shows it once.
+
+1. **Add it to Coder as an external auth provider.** Set these on the Coder server and restart it. The ID must be `tailscale`, so it matches the callback URL and the template's `coder_external_auth` data source:
 
    ```shell
    CODER_EXTERNAL_AUTH_0_ID=tailscale
    CODER_EXTERNAL_AUTH_0_TYPE=tailscale
    CODER_EXTERNAL_AUTH_0_DISPLAY_NAME=Tailscale
-   CODER_EXTERNAL_AUTH_0_CLIENT_ID=<client ID>
-   CODER_EXTERNAL_AUTH_0_CLIENT_SECRET=<client secret>
+   CODER_EXTERNAL_AUTH_0_DISPLAY_ICON=/icon/tailscale.svg
+   CODER_EXTERNAL_AUTH_0_CLIENT_ID=<id>
+   CODER_EXTERNAL_AUTH_0_CLIENT_SECRET=<clientSecret>
    CODER_EXTERNAL_AUTH_0_AUTH_URL=https://login.tailscale.com/a/oauth_authorize
    CODER_EXTERNAL_AUTH_0_TOKEN_URL=https://api.tailscale.com/api/v2/oauth/token
    CODER_EXTERNAL_AUTH_0_SCOPES=auth_keys:create:once
    CODER_EXTERNAL_AUTH_0_NO_REFRESH=true
    ```
 
-1. The template declares `data "coder_external_auth" "tailscale"`, as in the example above. The create page then asks the user to log in with Tailscale.
+   If the deployment already has external auth providers, use the next free number instead of `0`. On Kubernetes, set them as `coder.env` values in the Helm chart. Tailscale's key has no refresh token, so `NO_REFRESH` must be `true`.
+
+1. **Declare it in the template.** Add `data "coder_external_auth" "tailscale"` and pass its ID to the module, as in the examples above. The create page then shows **Login with Tailscale** as required.
 
 On the first start, the start script gets the key from Coder, and the bridge joins with it:
 
