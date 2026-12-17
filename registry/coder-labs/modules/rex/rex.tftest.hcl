@@ -57,12 +57,12 @@ run "stable_release_without_pairing" {
   variables {
     agent_id    = "example-agent-id"
     rex_version = "1.0.1"
-    pair_phone  = false
+    pairing     = []
   }
 
   assert {
     condition     = length(resource.coder_app.pair_phone) == 0
-    error_message = "pair_phone = false must not add the Pair phone app"
+    error_message = "pairing = [] must not add the Pair phone app"
   }
 
   assert {
@@ -150,7 +150,7 @@ run "rejects_unpinned_version_without_url" {
   variables {
     agent_id    = "example-agent-id"
     rex_version = "0.9.0"
-    pair_phone  = false
+    pairing     = []
   }
 
   expect_failures = [data.coder_workspace.me]
@@ -189,4 +189,96 @@ run "uses_the_image_rex" {
     condition     = length(resource.coder_app.pair_phone) == 1
     error_message = "With the image's own rex, the Pair phone app stays"
   }
+}
+
+run "tailscale_pairing" {
+  command = plan
+
+  variables {
+    agent_id           = "example-agent-id"
+    pairing            = ["relay", "tailscale"]
+    tailscale_tags     = ["tag:rex"]
+    tailscale_auth_key = "tskey-auth-secret"
+  }
+
+  override_data {
+    target = data.coder_workspace.me
+    values = {
+      name = "My_Workspace"
+    }
+  }
+
+  override_data {
+    target = data.coder_workspace_owner.me
+    values = {
+      name = "alice"
+    }
+  }
+
+  assert {
+    condition     = length(resource.coder_app.pair_tailscale) == 1 && length(resource.coder_app.pair_phone) == 1
+    error_message = "Both pairing apps must exist"
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "TAILSCALE='true'") && strcontains(local.start_script, "TS_HOSTNAME='alice-my-workspace'")
+    error_message = "The start script must enable Tailscale with the <owner>-<workspace> hostname"
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "TS_TAGS='tag:rex'")
+    error_message = "tailscale_tags must reach the start script"
+  }
+
+  assert {
+    condition     = !strcontains(local.start_script, "tskey-auth-secret") && !strcontains(resource.coder_app.pair_tailscale[0].command, "tskey-auth-secret")
+    error_message = "The auth key must not be in a script or app command"
+  }
+
+  assert {
+    condition     = resource.coder_env.tailscale_auth_key[0].name == "REX_TAILSCALE_AUTH_KEY"
+    error_message = "The auth key must reach the start script through coder_env"
+  }
+}
+
+run "tailscale_only_on_stable" {
+  command = plan
+
+  variables {
+    agent_id    = "example-agent-id"
+    rex_version = "1.0.1"
+    pairing     = ["tailscale"]
+  }
+
+  assert {
+    condition     = length(resource.coder_app.pair_phone) == 0 && length(resource.coder_app.pair_tailscale) == 1
+    error_message = "Tailscale pairing works on 1.0.1 without the relay app"
+  }
+
+  assert {
+    condition     = length(resource.coder_env.tailscale_auth_key) == 0
+    error_message = "Without an auth key there is no auth key env"
+  }
+}
+
+run "rejects_unknown_pairing" {
+  command = plan
+
+  variables {
+    agent_id = "example-agent-id"
+    pairing  = ["wireguard"]
+  }
+
+  expect_failures = [var.pairing]
+}
+
+run "rejects_a_bad_tailscale_tag" {
+  command = plan
+
+  variables {
+    agent_id       = "example-agent-id"
+    tailscale_tags = ["rex"]
+  }
+
+  expect_failures = [var.tailscale_tags]
 }

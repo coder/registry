@@ -34,6 +34,7 @@ const runModule = async (
   vars: Record<string, string>,
   image: string,
   setup: string,
+  env = "",
 ) => {
   const state = await runTerraformApply(import.meta.dir, {
     agent_id: "foo",
@@ -58,7 +59,11 @@ const runModule = async (
       filePath: "/tmp/script.sh",
       content: scripts[name],
     });
-    const out = await execContainer(id, ["bash", "/tmp/script.sh"]);
+    const out = await execContainer(id, [
+      "bash",
+      "-c",
+      `${env} bash /tmp/script.sh`,
+    ]);
     stdout += out.stdout;
     if (out.exitCode !== 0) {
       console.log(out.stdout, out.stderr);
@@ -135,5 +140,41 @@ describe("rex", async () => {
       "cat /root/.local/state/rex/machine-owner 2>/dev/null || true",
     ]);
     expect(owner.stdout).not.toContain(stale);
+  }, 120000);
+
+  it("starts Rex on the tailnet with the auth key from a file", async () => {
+    // Records how the start script calls rex, and what the key file holds at that moment.
+    const fake = [
+      "#!/bin/sh",
+      'case "$1" in version) echo "rex 9.9.9" ;; esac',
+      'if [ "$1 $2" = "server start" ]; then',
+      '  echo "$@" > /tmp/rex-args',
+      '  while [ $# -gt 0 ]; do [ "$1" = --tailscale-auth-key-file ] && cat "$2" > /tmp/rex-key; shift; done',
+      "fi",
+      "exit 0",
+    ].join("\n");
+    const { id, stdout } = await runModule(
+      {
+        install_rex: "false",
+        setup_skill: "false",
+        pairing: '["tailscale"]',
+        tailscale_hostname: "my-rex",
+        tailscale_tags: '["tag:rex"]',
+      },
+      "debian:bookworm-slim",
+      `printf '%s\\n' '${fake.replace(/'/g, "'\\''")}' > /usr/local/bin/rex && chmod +x /usr/local/bin/rex`,
+      "REX_TAILSCALE_AUTH_KEY=tskey-test",
+    );
+    expect(stdout).toContain("Rex also serves on your tailnet as my-rex.");
+    const check = await execContainer(id, [
+      "sh",
+      "-c",
+      "cat /tmp/rex-args /tmp/rex-key; test -e /root/.coder-modules/coder-labs/rex/tailscale-auth-key && echo KEY_FILE_LEFT",
+    ]);
+    expect(check.stdout).toContain(
+      "--tailscale --tailscale-hostname my-rex --tailscale-advertise-tag tag:rex --tailscale-auth-key-file",
+    );
+    expect(check.stdout).toContain("tskey-test");
+    expect(check.stdout).not.toContain("KEY_FILE_LEFT");
   }, 120000);
 });

@@ -74,20 +74,63 @@ variable "restore" {
   default     = true
 }
 
-variable "pair_phone" {
-  description = "Add a Pair phone app that runs `rex pair` in the web terminal, so Rex for iPhone and iPad can pair with the workspace through Rex's relays. Needs a Rex build with pairing (1.0.2-preview.3 or later)."
+variable "pairing" {
+  description = "How Rex on a phone or another machine reaches the workspace, besides Coder SSH: \"relay\" (`rex pair`, through Rex's relays) and \"tailscale\" (an embedded Tailscale node on your tailnet). Each one adds an app to pair a device. Empty for Coder SSH only. Relay pairing needs Rex 1.0.2-preview.3 or later."
+  type        = list(string)
+  default     = ["relay"]
+  validation {
+    condition     = alltrue([for m in var.pairing : contains(["relay", "tailscale"], m)]) && length(distinct(var.pairing)) == length(var.pairing)
+    error_message = "pairing can only contain \"relay\" and \"tailscale\", each once."
+  }
+}
+
+variable "tailscale_hostname" {
+  description = "The tailnet device name of the workspace's Rex node, with \"tailscale\" in pairing. Defaults to <owner>-<workspace>."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^[a-z0-9-]*$", var.tailscale_hostname)) && length(var.tailscale_hostname) <= 63
+    error_message = "tailscale_hostname can only contain lowercase letters, digits, and dashes, up to 63 characters."
+  }
+}
+
+variable "tailscale_auth_key" {
+  description = "A one-time Tailscale auth key, so the Rex node joins your tailnet without a browser sign-in. Only the first start needs it: Rex keeps the node's identity in its state. Without it, the Pair over Tailscale app shows a sign-in link."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "tailscale_control_url" {
+  description = "A Tailscale control server for the Rex node, such as Headscale. Empty for Tailscale's own."
+  type        = string
+  default     = ""
+}
+
+variable "tailscale_tags" {
+  description = "ACL tags (tag:name) the Rex node advertises when it joins the tailnet."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for t in var.tailscale_tags : can(regex("^tag:[A-Za-z0-9-]+$", t))])
+    error_message = "Each tailscale_tags entry must look like tag:name."
+  }
+}
+
+variable "tailscale_allow_tailnet_members" {
+  description = "Let any tailnet member that your ACLs allow reach Rex, not only the node's owner. Gives them a shell as the workspace user."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "order" {
-  description = "The order of the Pair phone app in the workspace UI."
+  description = "The order of the pairing apps in the workspace UI."
   type        = number
   default     = null
 }
 
 variable "group" {
-  description = "The group of the Pair phone app in the workspace UI."
+  description = "The group of the pairing apps in the workspace UI."
   type        = string
   default     = null
 }
@@ -103,6 +146,8 @@ variable "post_install_script" {
   type        = string
   default     = null
 }
+
+data "coder_workspace_owner" "me" {}
 
 data "coder_workspace" "me" {
   lifecycle {
@@ -165,8 +210,16 @@ locals {
     ARG_SKILL_AGENTS   = join(" ", var.skill_agents)
     ARG_RESTORE        = tostring(var.restore)
     ARG_WORKSPACE_HOST = "${data.coder_workspace.me.name}.coder"
-    ARG_PAIR_PHONE     = tostring(var.pair_phone)
+    ARG_PAIR_RELAY     = tostring(contains(var.pairing, "relay"))
+    ARG_TAILSCALE      = tostring(contains(var.pairing, "tailscale"))
+    ARG_TS_HOSTNAME    = local.tailscale_hostname
+    ARG_TS_CONTROL_URL = base64encode(var.tailscale_control_url)
+    ARG_TS_TAGS        = join(" ", var.tailscale_tags)
+    ARG_TS_ALLOW_ALL   = tostring(var.tailscale_allow_tailnet_members)
+    ARG_MODULE_DIR     = local.module_dir
   })
+  tailscale_hostname = var.tailscale_hostname != "" ? var.tailscale_hostname : trimsuffix(substr(lower(replace("${data.coder_workspace_owner.me.name}-${data.coder_workspace.me.name}", "/[^a-zA-Z0-9-]/", "-")), 0, 63), "-")
+  tailscale_pair     = templatefile("${path.module}/scripts/tailscale-pair.sh.tftpl", {})
 }
 
 module "coder_utils" {
@@ -183,8 +236,16 @@ module "coder_utils" {
   start_script        = local.start_script
 }
 
+# Read by the start script, so the key is not in the script text.
+resource "coder_env" "tailscale_auth_key" {
+  count    = contains(var.pairing, "tailscale") && var.tailscale_auth_key != "" ? 1 : 0
+  agent_id = var.agent_id
+  name     = "REX_TAILSCALE_AUTH_KEY"
+  value    = var.tailscale_auth_key
+}
+
 resource "coder_app" "pair_phone" {
-  count        = var.pair_phone ? 1 : 0
+  count        = contains(var.pairing, "relay") ? 1 : 0
   agent_id     = var.agent_id
   slug         = "rex-pair"
   display_name = "Pair phone"
@@ -197,9 +258,20 @@ resource "coder_app" "pair_phone" {
   lifecycle {
     precondition {
       condition     = local.can_pair
-      error_message = "This Rex build cannot pair a phone. Use rex_version \"1.0.2-preview.3\" or later (or channel \"preview\" with \"latest\"), or set pair_phone = false."
+      error_message = "This Rex build cannot pair through Rex's relays. Use rex_version \"1.0.2-preview.3\" or later (or channel \"preview\" with \"latest\"), or take \"relay\" out of pairing."
     }
   }
+}
+
+resource "coder_app" "pair_tailscale" {
+  count        = contains(var.pairing, "tailscale") ? 1 : 0
+  agent_id     = var.agent_id
+  slug         = "rex-tailscale"
+  display_name = "Pair over Tailscale"
+  icon         = "/icon/tailscale.svg"
+  order        = var.order
+  group        = var.group
+  command      = "bash -c \"$(echo ${base64encode(local.tailscale_pair)} | base64 -d)\""
 }
 
 output "scripts" {

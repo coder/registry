@@ -54,12 +54,38 @@ rex -S ssh://my-workspace.coder ls
 
 The module links `rex` into the directory that Coder adds to the `PATH` of every SSH session, so Rex finds it over a non-interactive SSH connection. Any machine with the `rex` CLI and Coder SSH connects the same way.
 
+## Connect over Tailscale
+
+If your devices are on a tailnet, Rex can join it too, and phones and Macs reach the workspace on a tailnet address instead of through Rex's relays. Add `"tailscale"` to `pairing`:
+
+```tf
+module "rex" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/coder-labs/rex/coder"
+  version  = "1.0.0"
+  agent_id = coder_agent.main.id
+  pairing  = ["relay", "tailscale"]
+}
+```
+
+1. In the workspace, open the **Pair over Tailscale** app. The first time, it prints a Tailscale sign-in link. Open it and approve the workspace's Rex node.
+2. The app then shows a QR code with the node's address, `https://<owner>-<workspace>.<tailnet>.ts.net`. Scan it in Rex on a device on the same tailnet, or add the address as a host.
+
+Rex keeps the node's identity in `~/.local/state/rex`, so you sign in once per workspace. To skip the browser sign-in, set `tailscale_auth_key` to a one-time [auth key](https://tailscale.com/kb/1085/auth-keys), for example from a template parameter or a secret. The module passes it to Rex in a file that it removes after the server starts, and only the first start uses it.
+
+- `tailscale_hostname` sets the device name. It defaults to `<owner>-<workspace>`.
+- `tailscale_tags` advertises [ACL tags](https://tailscale.com/kb/1068/tags), such as `["tag:rex"]`. The tags must be allowed for the key or the signed-in user.
+- `tailscale_control_url` points the node at another control server, such as [Headscale](https://headscale.net).
+- By default, only the node's owner can reach Rex. `tailscale_allow_tailnet_members = true` lets every tailnet member that your ACLs allow reach it, and each of them gets a shell as the workspace user.
+
+Rex pairs over the node's HTTPS address, so the tailnet needs MagicDNS and HTTPS certificates. Right after sign-in, the app waits a few seconds for the certificate.
+
 ## What the module does
 
 When the workspace starts, the module:
 
 1. Installs a pinned `rex` under `~/.coder-modules/coder-labs/rex`, links it into `~/.local/bin`, and checks its SHA-256. It needs no root, and it picks the musl build on Alpine.
-2. Starts a persistent Rex server (`rex server start`). Containers have no systemd, so the module starts the server, not a service.
+2. Starts a persistent Rex server (`rex server start`), on your tailnet too with `"tailscale"` in `pairing`. Containers have no systemd, so the module starts the server, not a service.
 3. Runs `rex skill setup`, so Claude Code and the other agent CLIs in the workspace can use Rex, and Claude Code resumes after a restart.
 
 The install and start logs are in `~/.coder-modules/coder-labs/rex/logs`. The module uses [`coder-utils`](https://registry.coder.com/modules/coder/coder-utils), so you can add your own `pre_install_script` and `post_install_script`, and order other scripts after Rex with its `scripts` output.
@@ -88,7 +114,7 @@ module "rex" {
 
 ### Mac only, on the stable release
 
-Phone pairing needs Rex 1.0.2, which is a preview build today. To use the stable 1.0.1 release, turn the Pair phone app off:
+Pairing through Rex's relays needs Rex 1.0.2, which is a preview build today. To use the stable 1.0.1 release, turn the Pair phone app off. Pairing over Tailscale works on 1.0.1, so `pairing = ["tailscale"]` is also an option.
 
 ```tf
 module "rex" {
@@ -97,7 +123,7 @@ module "rex" {
   version     = "1.0.0"
   agent_id    = coder_agent.main.id
   rex_version = "1.0.1"
-  pair_phone  = false
+  pairing     = []
 }
 ```
 
@@ -151,13 +177,15 @@ Rex publishes only the newest archive in each channel, so `latest` changes over 
 The module opens no port. It contacts:
 
 - `blob.superlogical.com`, to download Rex when the workspace starts (and to read the release list with `rex_version = "latest"`). With `download_url`, it contacts only your mirror. With `install_rex = false`, it downloads nothing.
-- Rex's relays, for phone pairing and for the phone's connection afterwards: `relays.superlogical.com` for the relay list, and relay hosts under `*.relays.superlogical.com`. Rex for Mac over Coder SSH does not use them.
+- Rex's relays, for phone pairing and for the phone's connection afterwards: `relays.superlogical.com` for the relay list, and relay hosts under `*.relays.superlogical.com`. Rex for Mac over Coder SSH does not use them. Leave `"relay"` out of `pairing` and Rex does not contact them.
+- With `"tailscale"` in `pairing`, the Tailscale control server (`controlplane.tailscale.com` and `login.tailscale.com`, or your `tailscale_control_url`), DERP relays (`*.tailscale.com`), and `log.tailscale.com`. Tailscale lists its hosts in [What firewall ports should I open](https://tailscale.com/kb/1082/firewall-ports).
 
-In a restricted network, install from a mirror (or from your image) and set `pair_phone = false`, or allow `*.relays.superlogical.com` to keep phone pairing. For the hosts that Coder itself contacts, see [Air-gapped deployments](https://coder.com/docs/install/airgap).
+In a restricted network, install from a mirror (or from your image) and set `pairing = []`, or allow `*.relays.superlogical.com` to keep phone pairing. For the hosts that Coder itself contacts, see [Air-gapped deployments](https://coder.com/docs/install/airgap).
 
 ## Limits
 
 - Phone pairing needs a preview build of Rex until Superlogical ships 1.0.2 as stable.
 - Rex is closed source. Its apps run on Mac, iPhone, and iPad. A Windows client is in alpha, and there is no Linux client.
 - A paired phone can use the Rex server as the workspace user until you remove it with `rex pair remove`.
+- With Tailscale, each workspace is its own device on the tailnet, next to any Tailscale that the workspace already runs. Remove the devices of deleted workspaces in the Tailscale admin console, or use an ephemeral auth key.
 - The `rex` CLI runs on Linux `amd64` and `arm64`.
