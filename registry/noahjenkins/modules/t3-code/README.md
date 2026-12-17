@@ -187,7 +187,7 @@ The module contacts these endpoints from the workspace:
 
 The agents that T3 Code runs also contact their own model providers. The dashboard app and Coder Connect only use the connection between the workspace and Coder. In an air-gapped workspace, set `install_t3 = false` or use a mirror, and leave Tailscale and T3 Connect off.
 
-Browsers load the default app icon from `raw.githubusercontent.com`. If your users' browsers cannot reach it, set `icon` to an image your Coder deployment serves, such as `/icon/t3code.svg` on Coder versions that include it.
+Browsers load the default app icon from `raw.githubusercontent.com`. If your users' browsers cannot reach it, set `icon` to the URL of an image they can load, such as one hosted on an internal server.
 
 ## Troubleshooting
 
