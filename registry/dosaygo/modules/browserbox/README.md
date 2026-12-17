@@ -123,7 +123,6 @@ With default settings the module and container contact only:
 
 - `ghcr.io` (`ghcr.io/browserbox/browserbox:21.1.6@sha256:6babe0e86d03500a9cb5d8987489c84897c035c4119817502bd2fa0b6b5517c8`): pulled during install when `pull_image = true`.
 - `license.dosaygo.com`: contacted by the container at runtime to validate the license key.
-- `raw.githubusercontent.com`: the icon on the button, loaded by the user's browser (not the workspace). On a restricted network set `icon` to a URL you host, and see [Air-gapped or pre-loaded images](#air-gapped-or-pre-loaded-images) for the image.
 
 ## Troubleshooting
 

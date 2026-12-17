@@ -220,9 +220,9 @@ variable "subdomain" {
 }
 
 variable "icon" {
-  description = "URL of the icon shown on the BrowserBox button in the Coder dashboard. Defaults to the official BrowserBox logo."
+  description = "The icon for the BrowserBox app and scripts in the Coder dashboard: a path the Coder deployment serves (/icon/...) or an image URL."
   type        = string
-  default     = "https://raw.githubusercontent.com/BrowserBox/BrowserBox/main/icon.svg"
+  default     = "/icon/browserbox.svg"
 
   validation {
     condition     = trimspace(var.icon) != ""

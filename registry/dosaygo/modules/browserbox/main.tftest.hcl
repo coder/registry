@@ -18,7 +18,7 @@ run "defaults" {
   }
 
   assert {
-    condition     = coder_app.browserbox[0].slug == "browserbox" && coder_app.browserbox[0].display_name == "BrowserBox" && coder_app.browserbox[0].icon == "https://raw.githubusercontent.com/BrowserBox/BrowserBox/main/icon.svg"
+    condition     = coder_app.browserbox[0].slug == "browserbox" && coder_app.browserbox[0].display_name == "BrowserBox" && coder_app.browserbox[0].icon == "/icon/browserbox.svg"
     error_message = "coder_app metadata must match BrowserBox defaults."
   }
 
