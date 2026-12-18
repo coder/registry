@@ -10,7 +10,7 @@ tags: [kubernetes, container, airgap, offline]
 
 Provision Kubernetes Pods as [Coder workspaces](https://coder.com/docs/workspaces) in clusters with no outbound internet access.
 
-This template is the [Kubernetes (Deployment)](../kubernetes) template with every external download removed. Use it as a starting point for air-gapped proofs of concept and production deployments.
+This template is the [Kubernetes (Deployment)](https://registry.coder.com/templates/coder/kubernetes) template with every external download removed. Use it as a starting point for air-gapped proofs of concept and production deployments.
 
 ## What makes it air-gapped
 
@@ -24,12 +24,14 @@ Nothing in this template reaches the public internet when the template is pushed
 | IDE                   | code-server downloaded from `code-server.dev` at startup | code-server baked into the image, started from `PATH` |
 | Agent binary          | Downloaded from your Coder access URL                    | Downloaded from your Coder access URL (unchanged)     |
 | Extension marketplace | `open-vsx.org`                                           | Disabled, or your internal mirror                     |
+| Git repository        | None                                                     | Optional, cloned from your internal Git server        |
 
 The only network paths a workspace needs are:
 
 - Provisioner to the Kubernetes API and your Terraform provider mirror.
 - Kubelet to your internal container registry.
 - Workspace Pod to your Coder deployment's access URL.
+- Workspace Pod to your internal Git server, if users clone a repository.
 
 ## Prerequisites
 
@@ -41,11 +43,11 @@ The only network paths a workspace needs are:
 
 ### Terraform providers
 
-The provisioner must be able to install `coder/coder` and `hashicorp/kubernetes` without reaching `registry.terraform.io`. On a machine with internet access, download the providers this template needs into a mirror directory:
+The provisioner must be able to install `coder/coder` and `hashicorp/kubernetes` without reaching `registry.terraform.io`. On a machine with internet access, download the providers this template needs into a mirror directory. Use the platform of the machine that runs the provisioner, or list both:
 
 ```shell
-cd registry/coder/templates/kubernetes-airgapped
-terraform providers mirror -platform=linux_amd64 ./providers
+cd registry/coder-labs/templates/kubernetes-airgapped
+terraform providers mirror -platform=linux_amd64 -platform=linux_arm64 ./providers
 ```
 
 Copy `./providers` into your environment, then point Terraform at it on the Coder server or external provisioner. For a filesystem mirror:
@@ -67,6 +69,7 @@ The `image` variable has no default. Set it to an image in your internal registr
 
 - Run as UID `1000` with a writable `/home/coder`.
 - Include `curl` or `wget`, which the agent init script uses to download the agent from your Coder deployment.
+- Include `git` if users clone a repository.
 - Include any IDEs and tools you want available. Nothing is installed at startup.
 
 Build the image on a machine with internet access, then push it to your internal registry. For example, to add code-server to Coder's base image:
@@ -82,13 +85,21 @@ USER coder
 ```
 
 ```shell
-docker build -t registry.example.internal/coder/workspace:ubuntu .
-docker push registry.example.internal/coder/workspace:ubuntu
+docker build -t registry.example.internal/coder/workspace:2026-12-18 .
+docker push registry.example.internal/coder/workspace:2026-12-18
 ```
+
+Push each build under a new tag, then update `image`. The template pulls with `IfNotPresent`, so nodes that already cached a tag keep using their copy.
 
 If the registry requires authentication, create a `kubernetes.io/dockerconfigjson` Secret in the workspace namespace and set `image_pull_secret` to its name.
 
 If you don't want code-server, set `code_server_enabled = false`. Users can still connect with the web terminal, SSH, and port forwarding.
+
+To use your own marketplace mirror, set `extensions_gallery` to its JSON configuration. Left empty, the marketplace is turned off, so code-server never contacts `open-vsx.org`.
+
+### Git repository
+
+When users create a workspace, they can enter a repository URL on your internal Git server. The workspace clones it into `/home/coder/<repository>` on the first start, and code-server opens that folder. For private repositories, configure [external authentication](https://coder.com/docs/admin/external-auth) for your Git server, such as GitHub Enterprise Server or a self-managed GitLab. Coder then supplies the user's credentials to `git`.
 
 ### Authentication
 
@@ -98,9 +109,9 @@ This template authenticates using a `~/.kube/config`, if present on the server, 
 
 ```shell
 coder templates push kubernetes-airgapped \
-  --directory registry/coder/templates/kubernetes-airgapped \
+  --directory registry/coder-labs/templates/kubernetes-airgapped \
   --variable namespace=coder-workspaces \
-  --variable image=registry.example.internal/coder/workspace:ubuntu
+  --variable image=registry.example.internal/coder/workspace:2026-12-18
 ```
 
 ## Verify there is no egress
@@ -157,9 +168,9 @@ On a machine with internet access, check out the module's release tag and copy i
 ```shell
 git clone --depth 1 --branch release/coder/code-server/v1.6.0 \
   https://github.com/coder/registry /tmp/coder-registry
-mkdir -p registry/coder/templates/kubernetes-airgapped/modules
+mkdir -p registry/coder-labs/templates/kubernetes-airgapped/modules
 cp -r /tmp/coder-registry/registry/coder/modules/code-server \
-  registry/coder/templates/kubernetes-airgapped/modules/code-server
+  registry/coder-labs/templates/kubernetes-airgapped/modules/code-server
 ```
 
 Then reference the local copy. Local modules don't take a `version` argument:

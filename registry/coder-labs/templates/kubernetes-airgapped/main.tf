@@ -11,6 +11,7 @@
 #   startup.
 # - The agent binary is downloaded from your Coder deployment's access URL,
 #   not from GitHub.
+# - The optional Git repository is cloned from your internal Git server.
 #
 # See the README for how to mirror providers and build the workspace image.
 
@@ -52,10 +53,11 @@ variable "namespace" {
 variable "image" {
   description = <<-EOF
   Fully qualified workspace image in your internal registry, for example
-  "registry.example.internal/coder/workspace:ubuntu". The image must contain
-  curl or wget (used to fetch the agent from your Coder deployment) and any
-  IDEs you want to offer, such as code-server. See the README for an example
-  Dockerfile.
+  "registry.example.internal/coder/workspace:2026-12-18". The image must contain
+  curl or wget (used to fetch the agent from your Coder deployment), git if
+  users clone a repository, and any IDEs you want to offer, such as
+  code-server. Push each build under a new tag: nodes reuse a cached image
+  with the same tag. See the README for an example Dockerfile.
   EOF
   type        = string
   validation {
@@ -85,6 +87,10 @@ variable "extensions_gallery" {
   EOF
   type        = string
   default     = ""
+  validation {
+    condition     = var.extensions_gallery == "" || can(jsondecode(var.extensions_gallery).serviceUrl)
+    error_message = "Set extensions_gallery to a JSON object with a serviceUrl, or leave it empty."
+  }
 }
 
 data "coder_parameter" "cpu" {
@@ -137,6 +143,21 @@ data "coder_parameter" "memory" {
   }
 }
 
+data "coder_parameter" "git_repo" {
+  name         = "git_repo"
+  display_name = "Git repository"
+  description  = "A repository on your internal Git server to clone into your home folder, for example https://git.example.internal/team/project.git. Leave empty to clone nothing."
+  type         = "string"
+  default      = ""
+  icon         = "/icon/git.svg"
+  mutable      = true
+  order        = 1
+  validation {
+    regex = "^$|^(https://|http://|ssh://|git@)[A-Za-z0-9._~:/@%+=-]+$"
+    error = "Enter an HTTPS or SSH Git URL, such as https://git.example.internal/team/project.git."
+  }
+}
+
 data "coder_parameter" "home_disk_size" {
   name         = "home_disk_size"
   display_name = "Home disk size"
@@ -161,14 +182,20 @@ data "coder_workspace_owner" "me" {}
 
 locals {
   code_server_port = 13337
+  git_repo         = trimspace(data.coder_parameter.git_repo.value)
+  # The repository's folder in the home folder, named after the URL's last
+  # path segment, like git clone does.
+  project_dir = local.git_repo == "" ? "/home/coder" : "/home/coder/${regex("([^/:]+?)(\\.git)?/*$", local.git_repo)[0]}"
 }
 
 resource "coder_agent" "main" {
   os   = "linux"
   arch = "amd64"
 
-  env = var.extensions_gallery == "" ? {} : {
-    EXTENSIONS_GALLERY = var.extensions_gallery
+  # code-server falls back to open-vsx.org when EXTENSIONS_GALLERY is unset.
+  # A gallery with no serviceUrl turns the marketplace off.
+  env = {
+    EXTENSIONS_GALLERY = var.extensions_gallery == "" ? "{}" : var.extensions_gallery
   }
 
   # The following metadata blocks are optional. They are used to display
@@ -199,6 +226,36 @@ resource "coder_agent" "main" {
   }
 }
 
+# Clones the repository from your internal Git server on the first start.
+# Later starts keep the existing folder. With external auth for your Git
+# server, the agent supplies the user's credentials to git.
+resource "coder_script" "git_clone" {
+  count        = local.git_repo == "" ? 0 : 1
+  agent_id     = coder_agent.main.id
+  display_name = "Git clone"
+  icon         = "/icon/git.svg"
+  run_on_start = true
+  script       = <<-EOT
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    repo='${local.git_repo}'
+    dir='${local.project_dir}'
+
+    if [ -e "$dir" ]; then
+      echo "$dir already exists. Skipping the clone."
+      exit 0
+    fi
+    if ! command -v git > /dev/null 2>&1; then
+      echo "git is not installed in this workspace image. Bake it into the image (see the template README)."
+      exit 1
+    fi
+
+    echo "Cloning $repo into $dir"
+    git clone -- "$repo" "$dir"
+  EOT
+}
+
 # Starts the code-server binary that ships in the workspace image. Unlike the
 # code-server registry module, this never downloads code-server, so it works
 # with no outbound network access.
@@ -209,8 +266,8 @@ resource "coder_script" "code_server" {
   icon         = "/icon/code.svg"
   run_on_start = true
   script       = <<-EOT
-    #!/usr/bin/env sh
-    set -eu
+    #!/usr/bin/env bash
+    set -euo pipefail
 
     if ! command -v code-server > /dev/null 2>&1; then
       echo "code-server is not installed in this workspace image."
@@ -218,13 +275,31 @@ resource "coder_script" "code_server" {
       exit 1
     fi
 
+    log=/tmp/code-server.log
     code-server \
       --auth none \
       --bind-addr "127.0.0.1:${local.code_server_port}" \
       --disable-telemetry \
       --disable-update-check \
       --disable-workspace-trust \
-      "$HOME" > /tmp/code-server.log 2>&1 &
+      "$HOME" > "$log" 2>&1 &
+    pid=$!
+
+    # Fail the script, with the log, if code-server exits instead of serving.
+    url="http://127.0.0.1:${local.code_server_port}/healthz"
+    for _ in $(seq 1 30); do
+      if curl -fsS -o /dev/null "$url" 2> /dev/null || wget -q -O /dev/null "$url" 2> /dev/null; then
+        echo "code-server is running."
+        exit 0
+      fi
+      if ! kill -0 "$pid" 2> /dev/null; then
+        echo "code-server exited. The end of $log:"
+        tail -n 20 "$log"
+        exit 1
+      fi
+      sleep 1
+    done
+    echo "code-server is still starting. See $log."
   EOT
 }
 
@@ -234,7 +309,7 @@ resource "coder_app" "code_server" {
   slug         = "code-server"
   display_name = "code-server"
   icon         = "/icon/code.svg"
-  url          = "http://localhost:${local.code_server_port}/?folder=/home/coder"
+  url          = "http://localhost:${local.code_server_port}/?folder=${urlencode(local.project_dir)}"
   subdomain    = false
   share        = "owner"
   order        = 1
@@ -348,7 +423,8 @@ resource "kubernetes_deployment_v1" "main" {
         container {
           name = "dev"
           # Pulled from your internal registry. IfNotPresent avoids a registry
-          # round trip on every workspace start once the image is cached.
+          # round trip on every workspace start once the image is cached, so
+          # push each image build under a new tag.
           image             = var.image
           image_pull_policy = "IfNotPresent"
           # The init script downloads the agent binary from your Coder
