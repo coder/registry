@@ -22,6 +22,7 @@ Calibration anchors. Apply these literally; they override any generous reading:
 - Egress transparency full credit requires the dedicated section to enumerate the actual endpoints or domains contacted. A section that describes offline behavior without listing endpoints earns half.
 - Runs without sudo: inspect the actual scripts. Full only if they never invoke sudo or degrade gracefully when it is absent. Root required for core functionality scores 0. Sudo used only for optional features with a working non-root fallback earns half.
 - Restricted-Environment N/A: the download-related criteria (Mirrorable artifact source, Bring-your-own binary, Egress transparency) go N/A when the module downloads or installs nothing of its own (for example, it only invokes tools already in the image or calls the Coder API). A module whose only external interaction is operating on user-provided URLs (like cloning a repo the caller specifies) downloads nothing of its own. Runs without sudo applies whenever the module executes any script, and goes N/A only for modules with no scripts at all. Score 0 only when a concern exists and the module lacks the capability.
+- Documented prerequisites: N/A when the module works with only its own inputs. Otherwise full only when the README names each outside requirement (for example a Coder external auth provider and its ID, an OAuth app and its scopes, a gateway, a server setting) near the first example and links setup steps and the vendor docs. Half when setup is documented but the requirement is easy to miss, or setup steps are missing.
 - Runs without sudo is an exception to the documentation requirement: scripts that verifiably never invoke sudo earn full credit from the code alone, no README mention needed.
 - Half credit is exactly half the criterion's max points, not an arbitrary fraction.
 - A perfect theme score should be rare. If you scored every criterion in a theme full, re-check each against its disqualifiers before finalizing.
@@ -39,7 +40,8 @@ Output ONLY the scorecard markdown in EXACTLY this structure (this example shows
 
 | Criterion | Max | Score | Notes |
 |---|---:|---:|---|
-| Configuration-mode examples | 12 | X | ... |
+| Configuration-mode examples | 9 | X | ... |
+| Documented prerequisites | 3 | X | ... |
 | Visual preview | 5 | X | ... |
 
 (...remaining theme tables in rubric order, highest weight first, each with per-criterion rows...)
