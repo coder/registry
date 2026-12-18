@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MODULE_DIR="$HOME/.coder-modules/noahjenkins/t3-code"
+LOG_DIR="$MODULE_DIR/logs"
+T3="$MODULE_DIR/bin/t3"
+PORT='${PORT}'
+LAUNCHER_PORT='${LAUNCHER_PORT}'
+WEB_APP='${WEB_APP}'
+TAILSCALE='${TAILSCALE}'
+LAUNCHER_SLUG='${LAUNCHER_SLUG}'
+SERVER_SLUG='${SERVER_SLUG}'
+WORKSPACE_NAME='${WORKSPACE_NAME}'
+OWNER_NAME='${OWNER_NAME}'
+FOLDER=$(printf '%s' '${base64encode(FOLDER)}' | base64 -d)
+
+# Written by the install script: sets T3CODE_HOME and puts the module's bin
+# directory on PATH.
+# shellcheck source=/dev/null
+. "$MODULE_DIR/env.sh"
+
+case "$FOLDER" in
+  "") FOLDER="$HOME" ;;
+  \~) FOLDER="$HOME" ;;
+  \~/*) FOLDER="$HOME/$${FOLDER#\~/}" ;;
+esac
+mkdir -p "$FOLDER" "$LOG_DIR"
+# T3 Code prints a pairing token at startup, so keep its logs private.
+umask 077
+
+port_open() {
+  (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null
+}
+
+wait_for_url() {
+  local url=$1 name=$2 log=$3
+  for ((attempt = 0; attempt < 60; attempt++)); do
+    if curl --fail --silent --output /dev/null --max-time 2 "$url"; then
+      echo "$name is ready."
+      return 0
+    fi
+    sleep 1
+  done
+  echo "$name did not become ready within 60 seconds. See $log" >&2
+  tail -n 20 "$log" >&2 || true
+  return 1
+}
+
+serve_args=(serve --no-browser --host 127.0.0.1 --port "$PORT")
+
+# Tailscale itself is managed outside this module. A Tailscale problem must
+# not keep T3 Code from starting, because the dashboard app and Coder Connect
+# do not need Tailscale.
+if [ "$TAILSCALE" = true ]; then
+  backend=$(tailscale status --json 2> /dev/null | sed -n 's/^ *"BackendState": *"\([A-Za-z]*\)".*/\1/p' | head -n 1 || true)
+  if [ "$backend" = Running ]; then
+    serve_args+=(--tailscale-serve)
+  else
+    echo "Warning: tailscale = true, but Tailscale is not running in this workspace. Starting T3 Code without Tailscale." >&2
+  fi
+fi
+
+if port_open "$PORT"; then
+  echo "Port $PORT is already in use; assuming T3 Code is already running."
+else
+  # Restart T3 Code if it exits, for example after `t3 update`.
+  nohup bash -c '
+    while true; do
+      "$0" "$@"
+      echo "T3 Code exited with status $?; restarting in 3 seconds." >&2
+      sleep 3
+    done
+  ' "$T3" "$${serve_args[@]}" "$FOLDER" > "$LOG_DIR/t3.log" 2>&1 < /dev/null &
+fi
+wait_for_url "http://127.0.0.1:$PORT/" "T3 Code" "$LOG_DIR/t3.log"
+
+if [ "$FOLDER" != "$HOME" ]; then
+  if output=$("$T3" project add "$FOLDER" 2>&1); then
+    echo "Added $FOLDER as a T3 Code project."
+  elif grep -q ProjectAlreadyExistsError <<< "$output"; then
+    echo "$FOLDER is already a T3 Code project."
+  else
+    echo "Warning: could not add $FOLDER as a T3 Code project." >&2
+    printf '%s\n' "$output" | head -n 5 >&2
+  fi
+fi
+
+if [ "$WEB_APP" = true ]; then
+  if ! command -v python3 > /dev/null 2>&1; then
+    echo "Warning: python3 is not installed, so the T3 Code dashboard app is unavailable." >&2
+  elif port_open "$LAUNCHER_PORT"; then
+    echo "Port $LAUNCHER_PORT is already in use; assuming the T3 Code launcher is already running."
+  else
+    T3_LAUNCHER_PORT="$LAUNCHER_PORT" \
+      T3_LAUNCHER_T3_BIN="$T3" \
+      T3_LAUNCHER_T3_PORT="$PORT" \
+      T3_LAUNCHER_SLUG="$LAUNCHER_SLUG" \
+      T3_SERVER_SLUG="$SERVER_SLUG" \
+      T3_WORKSPACE_NAME="$WORKSPACE_NAME" \
+      T3_OWNER_NAME="$OWNER_NAME" \
+      nohup python3 "$MODULE_DIR/scripts/launcher.py" > "$LOG_DIR/launcher.log" 2>&1 < /dev/null &
+    wait_for_url "http://127.0.0.1:$LAUNCHER_PORT/healthz" "T3 Code launcher" "$LOG_DIR/launcher.log"
+  fi
+fi
