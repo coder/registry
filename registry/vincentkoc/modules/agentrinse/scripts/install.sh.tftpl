@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+prefix="${module_directory}"
+version='${version}'
+mkdir -p "$prefix/bin"
+# A previous module install can shadow a matching image-provided executable.
+# Select the actual executable before updating the module's stable entry point.
+while IFS= read -r candidate; do
+    if [[ -x "$candidate" ]] && [[ "$("$candidate" --version)" == "$version" ]]; then
+        target=$(readlink -f "$candidate")
+        if [[ "$target" != "$prefix/bin/agentrinse" ]]; then
+            ln -sfn "$target" "$prefix/bin/agentrinse"
+        fi
+        echo "AgentRinse $version is already available."
+        exit 0
+    fi
+done < <(printf '%s\n' "$prefix/bin/agentrinse" "$prefix/npm/bin/agentrinse"; type -aP agentrinse || true)
+
+if ! command -v npm >/dev/null; then
+    echo "AgentRinse needs Node.js 22.12 or newer and npm in the workspace image." >&2
+    exit 1
+fi
+
+npm install --global --engine-strict --no-audit --no-fund --prefix "$prefix/npm" "agentrinse@$version"
+test "$("$prefix/npm/bin/agentrinse" --version)" = "$version"
+ln -sfn "$prefix/npm/bin/agentrinse" "$prefix/bin/agentrinse"
