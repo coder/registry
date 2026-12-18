@@ -238,6 +238,38 @@ const installLog = (id: string) =>
 
 const MANAGED_START = "# >>> coder-managed: codex module >>>";
 const MANAGED_END = "# <<< coder-managed: codex module <<<";
+const CONFIG_PATH = "/home/coder/.codex/config.toml";
+const MANAGED_RECORD_PATH =
+  "/home/coder/.coder-modules/coder-labs/codex/managed-config.toml";
+
+const githubMcpConfig = [
+  "[mcp_servers.github]",
+  'command = "npx"',
+  'args = ["-y", "@modelcontextprotocol/server-github"]',
+  'type = "stdio"',
+].join("\n");
+
+// Tables Codex writes while it runs, which it inserts before the end marker.
+const codexRuntimeTables = [
+  '[hooks.state."plugin:hooks/hooks.json:session_start:0:0"]',
+  'trusted_hash = "sha256:abc"',
+  "",
+  '[projects."/home/coder/other"]',
+  'trust_level = "trusted"',
+  "",
+  "[mcp_servers.codex_added]",
+  'command = "codex-added"',
+].join("\n");
+
+const writeInsideManagedBlock = async (id: string, content: string) => {
+  await writeFileContainer(id, "/tmp/codex-runtime.toml", `\n${content}\n`);
+  const resp = await execContainer(id, [
+    "bash",
+    "-c",
+    `awk -v end='${MANAGED_END}' 'FNR==NR{s=s $0 "\\n"; next} $0==end{printf "%s", s} {print}' /tmp/codex-runtime.toml '${CONFIG_PATH}' > /tmp/codex-config.toml && mv /tmp/codex-config.toml '${CONFIG_PATH}'`,
+  ]);
+  expect(resp.exitCode).toBe(0);
+};
 
 setDefaultTimeout(60 * 1000);
 
@@ -1243,5 +1275,82 @@ EOF`,
     // User content still present
     expect(configAfterThird).toContain("# User customizations");
     expect(configAfterThird).toContain("[mcp_servers.custom]");
+  });
+
+  test("idempotent-runtime-tables-inside-block-survive-restart", async () => {
+    const { id, scripts } = await setup({
+      moduleVariables: { mcp: githubMcpConfig },
+    });
+    await runScripts(id, scripts);
+
+    await writeInsideManagedBlock(id, codexRuntimeTables);
+
+    await runScripts(id, scripts);
+    const config = await readFileContainer(id, CONFIG_PATH);
+    const block = config.slice(
+      config.indexOf(MANAGED_START),
+      config.indexOf(MANAGED_END),
+    );
+    expect(block).toContain(
+      '[hooks.state."plugin:hooks/hooks.json:session_start:0:0"]',
+    );
+    expect(block).toContain('trusted_hash = "sha256:abc"');
+    expect(block).toContain('[projects."/home/coder/other"]');
+    expect(block).toContain("[mcp_servers.codex_added]");
+    expect(config.split("[mcp_servers.github]").length).toBe(2);
+    expect(config.split('[projects."/home/coder/project"]').length).toBe(2);
+
+    await runScripts(id, scripts);
+    expect(await readFileContainer(id, CONFIG_PATH)).toEqual(config);
+  });
+
+  test("runtime-tables-yield-to-module-config", async () => {
+    const { id, scripts } = await setup({
+      moduleVariables: { mcp: githubMcpConfig },
+    });
+    await runScripts(id, scripts);
+
+    await writeInsideManagedBlock(
+      id,
+      [
+        "[mcp_servers.github.env]",
+        'GITHUB_TOKEN = "codex-added"',
+        "",
+        "[mcp_servers.codex_added]",
+        'command = "codex-added"',
+      ].join("\n"),
+    );
+
+    // The module stops defining github and starts defining codex_added.
+    const state = await runTerraformApply(path.resolve(import.meta.dir), {
+      agent_id: "foo",
+      workdir: "/home/coder/project",
+      install_codex: "false",
+      mcp: '[mcp_servers.codex_added]\ncommand = "module-owned"',
+    });
+    await runScripts(id, collectScripts(state));
+
+    const config = await readFileContainer(id, CONFIG_PATH);
+    expect(config).not.toContain("[mcp_servers.github]");
+    expect(config).not.toContain("[mcp_servers.github.env]");
+    expect(config.split("[mcp_servers.codex_added]").length).toBe(2);
+    expect(config).toContain('command = "module-owned"');
+    expect(config).not.toContain('command = "codex-added"');
+  });
+
+  test("runtime-tables-dropped-without-previous-record", async () => {
+    const { id, scripts } = await setup();
+    await runScripts(id, scripts);
+
+    await execContainer(id, ["rm", "-f", MANAGED_RECORD_PATH]);
+    await writeInsideManagedBlock(id, codexRuntimeTables);
+
+    await runScripts(id, scripts);
+    const config = await readFileContainer(id, CONFIG_PATH);
+    expect(config).not.toContain("[hooks.state.");
+    expect(config).not.toContain("[mcp_servers.codex_added]");
+    expect(await readFileContainer(id, MANAGED_RECORD_PATH)).toContain(
+      'preferred_auth_method = "apikey"',
+    );
   });
 });

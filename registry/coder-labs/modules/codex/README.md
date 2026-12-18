@@ -13,7 +13,7 @@ Install and configure the [Codex CLI](https://github.com/openai/codex) in your w
 ```tf
 module "codex" {
   source         = "registry.coder.com/coder-labs/codex/coder"
-  version        = "5.5.2"
+  version        = "5.5.3"
   agent_id       = coder_agent.main.id
   openai_api_key = var.openai_api_key
 }
@@ -48,7 +48,7 @@ API-key authentication when explicitly configured. Existing authentication is le
 ```tf
 module "codex" {
   source        = "registry.coder.com/coder-labs/codex/coder"
-  version       = "5.5.2"
+  version       = "5.5.3"
   agent_id      = coder_agent.main.id
   manage_config = false
 }
@@ -70,7 +70,7 @@ locals {
 
 module "codex" {
   source         = "registry.coder.com/coder-labs/codex/coder"
-  version        = "5.5.2"
+  version        = "5.5.3"
   agent_id       = coder_agent.main.id
   workdir        = local.codex_workdir
   openai_api_key = var.openai_api_key
@@ -101,7 +101,7 @@ resource "coder_app" "codex" {
 ```tf
 module "codex" {
   source            = "registry.coder.com/coder-labs/codex/coder"
-  version           = "5.5.2"
+  version           = "5.5.3"
   agent_id          = coder_agent.main.id
   workdir           = "/home/coder/project"
   enable_ai_gateway = true
@@ -125,7 +125,7 @@ When `enable_ai_gateway = true`, the module configures Codex to use the `aigatew
 ```tf
 module "codex" {
   source         = "registry.coder.com/coder-labs/codex/coder"
-  version        = "5.5.2"
+  version        = "5.5.3"
   agent_id       = coder_agent.main.id
   workdir        = "/home/coder/project"
   openai_api_key = var.openai_api_key
@@ -171,7 +171,7 @@ The module exposes the `scripts` output: an ordered list of `coder exp sync` nam
 ```tf
 module "codex" {
   source         = "registry.coder.com/coder-labs/codex/coder"
-  version        = "5.5.2"
+  version        = "5.5.3"
   agent_id       = coder_agent.main.id
   openai_api_key = var.openai_api_key
 }
@@ -223,6 +223,8 @@ If `install_codex = false`, a working `codex` executable must already be availab
 >
 > - Bare keys you place **above** the managed block must not duplicate keys already inside it (duplicate keys are a TOML error).
 > - `[section]` headers you place **below** the managed block must not duplicate a table name already defined inside it (same reason). Bare keys placed after the managed block will fall under whatever `[section]` preceded them — place bare keys above the block to keep them at root scope.
+>
+> Codex also writes tables to this file while it runs, such as hook trust (`[hooks.state.*]`), project trust (`[projects.*]`) and MCP servers (`[mcp_servers.*]`), and these often land inside the managed block. The module keeps such tables at the end of the managed block across restarts, unless the module's own configuration defines the same table. The module records the block it generated in `~/.coder-modules/coder-labs/codex/managed-config.toml` to tell its own tables apart from those Codex added.
 
 ## Troubleshooting
 
