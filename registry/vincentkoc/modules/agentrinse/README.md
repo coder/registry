@@ -18,11 +18,11 @@ module "agentrinse" {
 }
 ```
 
-Provide Node.js 22.12 or newer and npm in the workspace image. In the workspace terminal, run:
+Provide [Node.js 22.12 or newer and npm](https://nodejs.org/en/download) in the workspace image. In the workspace terminal, run:
 
 ```sh
 export PATH="$HOME/.coder-modules/vincentkoc/agentrinse/bin:$PATH"
-agentrinse audit --no-state --providers claude,codex,opencode
+agentrinse audit --no-state --json --providers claude,codex,opencode
 ```
 
 The audit reports which providers were found. `--no-state` leaves the filesystem unchanged. AgentRinse uses its normal configuration and recovery directories under the workspace user's home. Persist that home if users will apply cleanup and use recovery across workspace restarts.

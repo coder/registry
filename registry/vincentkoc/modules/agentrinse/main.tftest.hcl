@@ -35,3 +35,13 @@ run "reject_dist_tag" {
 
   expect_failures = [var.agentrinse_version]
 }
+
+run "reject_noncanonical_release" {
+  command = plan
+
+  variables {
+    agentrinse_version = "01.4.0"
+  }
+
+  expect_failures = [var.agentrinse_version]
+}

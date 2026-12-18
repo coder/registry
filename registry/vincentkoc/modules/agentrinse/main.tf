@@ -18,7 +18,7 @@ variable "agentrinse_version" {
   default     = "1.4.0"
 
   validation {
-    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.agentrinse_version))
+    condition     = can(regex("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$", var.agentrinse_version))
     error_message = "agentrinse_version must be a release number such as 1.4.0."
   }
 }
