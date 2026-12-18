@@ -8,13 +8,13 @@ tags: [browser, isolation, chromium, docker]
 
 # BrowserBox
 
-Run [BrowserBox](https://browserbox.io) remote browser isolation in a Coder workspace. Real Chromium runs in a container (`ghcr.io/browserbox/browserbox:21.1.7`) started with the workspace's own Docker daemon, and its viewer opens as a Coder app.
+Run [BrowserBox](https://browserbox.io) remote browser isolation in a Coder workspace. Real Chromium runs in a container (`ghcr.io/browserbox/browserbox:21.1.9`) started with the workspace's own Docker daemon, and its viewer opens as a Coder app.
 
 ```tf
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.0.2"
+  version          = "1.1.0"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
@@ -92,7 +92,7 @@ Each workspace needs its own Docker daemon, so the default container name `brows
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.0.2"
+  version          = "1.1.0"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
@@ -114,11 +114,11 @@ Override `image` and set `pull_image = false`. The module then runs every `docke
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.0.2"
+  version          = "1.1.0"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
-  image            = "registry.internal.example/browserbox/browserbox:21.1.7"
+  image            = "registry.internal.example/browserbox/browserbox:21.1.9"
   pull_image       = false
 }
 ```
@@ -127,7 +127,9 @@ The image must contain `/usr/local/bin/bbx-docker.d/chrome-seccomp.json`, as the
 
 ## Logging in from the Coder app
 
-The first visit needs one manual login. Until then the BrowserBox button shows "Browser unavailable. Reason: missing-login-token". The reason is that Coder puts the path of the app URL in front of every request it forwards, so a login link in the app URL would send each later request (`/login/?ui=true`, scripts, the websocket) to the wrong path and BrowserBox would answer 401. The app URL therefore stays `http://localhost:8080`. To log in:
+With the default image (21.1.9) and `login_token` set, the button logs in with no manual step. The app URL becomes `http://localhost:8080/?token=<token>`; BrowserBox sets its login cookie, redirects to `/?ui=true` without the token, and the viewer opens. The token is stored in the app URL of the template, so anyone who can read the workspace's apps can read it: keep `share = "owner"`.
+
+Otherwise (no `login_token`, `login_at_root = false`, or an image older than 21.1.8) the first visit needs one manual login. Until then the BrowserBox button shows "Browser unavailable. Reason: missing-login-token". A login link cannot go in the app URL: Coder puts the path of the app URL in front of every request it forwards, so each later request (`/login/?ui=true`, scripts, the websocket) would go to the wrong path and BrowserBox would answer 401. The app URL therefore stays `http://localhost:8080`. To log in:
 
 1. Get the token. If you set `login_token`, it is that value. If not, BrowserBox wrote it in a link of the form `https://localhost:8080/login?token=<token>` in `/home/bbuser/.config/dosaygo/bbpro/login.link` inside the container: run `docker exec browserbox cat /home/bbuser/.config/dosaygo/bbpro/login.link` in the workspace. The token is a secret.
 2. Click the BrowserBox button. A new tab opens at the Coder app address, for example `https://browserbox--main--workspace--owner.example.com/`.
@@ -143,7 +145,7 @@ After the login the viewer shows the start page:
 
 With default settings the module and container contact only:
 
-- `ghcr.io` (`ghcr.io/browserbox/browserbox:21.1.7@sha256:420aca07df4a57fdf2ebdc6a65bf7173d6b51a2b79fc93911da310f74136bcba`): pulled during install when `pull_image = true`.
+- `ghcr.io` (`ghcr.io/browserbox/browserbox:21.1.9@sha256:8289b0fd747e4108b55c324d6d6c0d35a1743a83926688e4f2040ad7a11dac92`): pulled during install when `pull_image = true`.
 - `license.dosaygo.com`: contacted by the container at runtime to validate the license key.
 
 For a restricted network: `ghcr.io` is not needed when you use your own image and `pull_image = false` (see [Air-gapped or pre-loaded images](#air-gapped-or-pre-loaded-images)). The module has no input to change the license address, so a restricted network has to allow `license.dosaygo.com`. The module's own Terraform source, `registry.coder.com/coder/coder-utils/coder`, is fetched by `terraform init`, not by the workspace.
