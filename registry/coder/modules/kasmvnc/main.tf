@@ -54,6 +54,12 @@ variable "subdomain" {
   description = "Is subdomain sharing enabled in your cluster?"
 }
 
+variable "slug" {
+  type        = string
+  description = "The slug of the coder_app resource."
+  default     = "kasm-vnc"
+}
+
 variable "share" {
   type    = string
   default = "owner"
@@ -79,7 +85,7 @@ resource "coder_script" "kasm_vnc" {
 
 resource "coder_app" "kasm_vnc" {
   agent_id     = var.agent_id
-  slug         = "kasm-vnc"
+  slug         = var.slug
   display_name = "KasmVNC"
   url          = "http://localhost:${var.port}"
   icon         = "/icon/kasmvnc.svg"
