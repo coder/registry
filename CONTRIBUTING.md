@@ -400,7 +400,7 @@ Open every PR as a draft. Each template lists a short local loop: score the modu
 
 ### Running the Scorecard
 
-Every module PR (new module or module update) needs a [scorecard](.github/scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling, restricted-environment readiness and tests.
+Every module PR (new module or module update) needs a [scorecard](.agents/skills/module-scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling, restricted-environment readiness and tests.
 
 Score the module against the rubric yourself, or ask your coding agent to run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill on it with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps you can, score it again, and paste the result into the PR's "Scorecard results" section: the score, what you fixed, and what is left.
 
