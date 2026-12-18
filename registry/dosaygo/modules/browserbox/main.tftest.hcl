@@ -337,3 +337,46 @@ run "no_login_token_keeps_plain_app_url" {
     error_message = "Without login_token the app URL must stay plain."
   }
 }
+
+run "policy_unset_has_no_mount" {
+  command = plan
+
+  variables {
+    agent_id = "test-agent"
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "ARG_POLICY_B64=''")
+    error_message = "start script must carry no policy by default"
+  }
+}
+
+run "policy_set_is_mounted_read_only" {
+  command = plan
+
+  variables {
+    agent_id = "test-agent"
+    policy   = "{\"featureControls\":{\"copy\":\"deny\"}}"
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "ARG_POLICY_B64='${base64encode("{\"featureControls\":{\"copy\":\"deny\"}}")}'")
+    error_message = "start script must carry the policy, base64-encoded"
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "/etc/browserbox/policy.json:ro")
+    error_message = "start script must mount the policy read-only as the global policy"
+  }
+}
+
+run "rejects_policy_that_is_not_json" {
+  command = plan
+
+  variables {
+    agent_id = "test-agent"
+    policy   = "copy=deny"
+  }
+
+  expect_failures = [var.policy]
+}

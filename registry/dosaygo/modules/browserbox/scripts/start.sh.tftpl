@@ -15,6 +15,7 @@ ARG_ADD_SYS_NICE='${ARG_ADD_SYS_NICE}'
 ARG_LICENSE_KEY_FILE_B64='${ARG_LICENSE_KEY_FILE_B64}'
 ARG_DOCKER_HOST_B64='${ARG_DOCKER_HOST_B64}'
 ARG_PULL_IMAGE='${ARG_PULL_IMAGE}'
+ARG_POLICY_B64='${ARG_POLICY_B64}'
 
 if [ -n "$${ARG_DOCKER_HOST_B64}" ]; then
   DOCKER_HOST="$(printf '%s' "$${ARG_DOCKER_HOST_B64}" | base64 -d)"
@@ -55,6 +56,8 @@ if [ -n "$${RESOLVED_LOGIN_TOKEN}" ]; then
 fi
 
 DATA_DIR="$(printf '%s' "$${ARG_DATA_DIR_B64}" | base64 -d)"
+# The patterns are the literal text "$HOME" and "~" from data_dir, not expansions.
+# shellcheck disable=SC2016
 case "$${DATA_DIR}" in
   '$HOME'/*) DATA_DIR="$${HOME}$${DATA_DIR#\$HOME}" ;;
   '$HOME') DATA_DIR="$${HOME}" ;;
@@ -144,6 +147,16 @@ fi
 
 if [ -n "$${RESOLVED_LOGIN_TOKEN}" ]; then
   docker_args+=(-e LOGIN_TOKEN)
+fi
+
+# The policy input becomes BrowserBox's global policy. A user policy can only tighten it.
+if [ -n "$${ARG_POLICY_B64}" ]; then
+  POLICY_FILE="$${HOME}/.coder-modules/dosaygo/browserbox/policy.json"
+  mkdir -p "$(dirname "$${POLICY_FILE}")"
+  printf '%s' "$${ARG_POLICY_B64}" | base64 -d > "$${POLICY_FILE}.tmp"
+  chmod 0644 "$${POLICY_FILE}.tmp"
+  mv "$${POLICY_FILE}.tmp" "$${POLICY_FILE}"
+  docker_args+=(-v "$${POLICY_FILE}:/etc/browserbox/policy.json:ro")
 fi
 
 echo "Starting BrowserBox container $${ARG_CONTAINER_NAME} on 127.0.0.1:$${ARG_PORT}..."

@@ -191,6 +191,17 @@ variable "add_sys_nice" {
   default     = false
 }
 
+variable "policy" {
+  description = "Optional BrowserBox policy as JSON (https://docs.browserbox.io/policy/). Mounted read-only as the container's global policy, /etc/browserbox/policy.json, which a user policy can only tighten."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.policy == "" || can(jsondecode(var.policy))
+    error_message = "policy must be empty or a JSON document."
+  }
+}
+
 variable "docker_host" {
   description = "Optional DOCKER_HOST for a Docker daemon running inside the workspace on a non-default socket (for example rootless Docker). A daemon on another host is not supported: the port is published on loopback and the key file and data_dir are bind-mounted on the daemon's host."
   type        = string
@@ -289,6 +300,7 @@ locals {
     ARG_LICENSE_KEY_FILE_B64 = var.license_key_file != "" ? base64encode(var.license_key_file) : ""
     ARG_DOCKER_HOST_B64      = var.docker_host != "" ? base64encode(var.docker_host) : ""
     ARG_PULL_IMAGE           = tostring(var.pull_image)
+    ARG_POLICY_B64           = var.policy != "" ? base64encode(var.policy) : ""
   })
 
   stop_script = templatefile("${path.module}/scripts/stop.sh.tftpl", {

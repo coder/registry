@@ -123,7 +123,15 @@ beforeEach(() => {
   mkdirSync(binDir);
   writeFileSync(traceFile, "");
   writeFileSync(envTraceFile, "");
-  for (const cmd of ["bash", "base64", "mkdir", "dirname", "mv", "rm"]) {
+  for (const cmd of [
+    "bash",
+    "base64",
+    "chmod",
+    "mkdir",
+    "dirname",
+    "mv",
+    "rm",
+  ]) {
     const resolved = Bun.which(cmd);
     if (!resolved) {
       throw new Error(`Required test command missing: ${cmd}`);
@@ -309,6 +317,34 @@ describe("BrowserBox start script", () => {
         expect(lstatExists(join(profileDir, name))).toBe(true);
       }
     });
+  });
+
+  it("mounts the policy read-only as the global policy only when policy is set", () => {
+    const policy = JSON.stringify({ featureControls: { copy: "deny" } });
+    const policyFile = join(
+      testDir,
+      ".coder-modules/dosaygo/browserbox/policy.json",
+    );
+    const mount = `<-v><${policyFile}:/etc/browserbox/policy.json:ro>`;
+
+    stubDocker();
+    let res = runScript(renderScript("start", { accept_agreement: "true" }), {
+      BROWSERBOX_LICENSE_KEY: TEST_LICENSE_KEY,
+    });
+    expect(res.exitCode).toBe(0);
+    expect(readFileSync(traceFile, "utf8")).not.toContain(
+      "/etc/browserbox/policy.json",
+    );
+    expect(existsSync(policyFile)).toBe(false);
+
+    writeFileSync(traceFile, "");
+    res = runScript(
+      renderScript("start", { accept_agreement: "true", policy }),
+      { BROWSERBOX_LICENSE_KEY: TEST_LICENSE_KEY },
+    );
+    expect(res.exitCode).toBe(0);
+    expect(readFileSync(traceFile, "utf8")).toContain(mount);
+    expect(readFileSync(policyFile, "utf8")).toBe(policy);
   });
 
   it("mounts license_key_file read-only and configures service_hosts and SYS_NICE", () => {
