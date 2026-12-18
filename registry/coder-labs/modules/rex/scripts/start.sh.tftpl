@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+SETUP_SKILL='${ARG_SETUP_SKILL}'
+SKILL_AGENTS='${ARG_SKILL_AGENTS}'
+RESTORE='${ARG_RESTORE}'
+WORKSPACE_HOST='${ARG_WORKSPACE_HOST}'
+PAIR_RELAY='${ARG_PAIR_RELAY}'
+TAILSCALE='${ARG_TAILSCALE}'
+TS_HOSTNAME='${ARG_TS_HOSTNAME}'
+TS_CONTROL_URL=$(echo -n '${ARG_TS_CONTROL_URL}' | base64 -d)
+TS_TAGS='${ARG_TS_TAGS}'
+TS_ALLOW_ALL='${ARG_TS_ALLOW_ALL}'
+MODULE_DIR="${ARG_MODULE_DIR}"
+
+export PATH="$${HOME}/.local/bin:$${PATH}"
+
+START_ARGS=()
+if [ "$${RESTORE}" != "true" ]; then
+  START_ARGS+=(--restore=false)
+fi
+STATE_DIR="$${XDG_STATE_HOME:-$${HOME}/.local/state}/rex"
+if [ "$${RESTORE}" = "true" ] && ! rex --autostart=false server status > /dev/null 2>&1 && [ -f "$${STATE_DIR}/machine-owner" ]; then
+  # Rex keys saved sessions by /etc/machine-id, which can change when a workspace container is
+  # recreated. A workspace's home volume belongs to that workspace, so take the saved sessions back
+  # instead of starting empty under machines/<key>.
+  rm -f "$${STATE_DIR}/machine-owner"
+fi
+TS_KEY_FILE=""
+if [ "$${TAILSCALE}" = "true" ]; then
+  START_ARGS+=(--tailscale --tailscale-hostname "$${TS_HOSTNAME}")
+  if [ -n "$${TS_CONTROL_URL}" ]; then
+    START_ARGS+=(--tailscale-control-url "$${TS_CONTROL_URL}")
+  fi
+  for tag in $${TS_TAGS}; do
+    START_ARGS+=(--tailscale-advertise-tag "$${tag}")
+  done
+  if [ "$${TS_ALLOW_ALL}" = "true" ]; then
+    START_ARGS+=(--tailscale-allow-tailnet-members)
+  fi
+  if [ -n "$${REX_TAILSCALE_AUTH_KEY:-}" ]; then
+    # Rex reads the key from a file, so it is not in the process list. Only a new node uses it.
+    TS_KEY_FILE="$${MODULE_DIR}/tailscale-auth-key"
+    mkdir -p "$${MODULE_DIR}"
+    trap 'rm -f "$${TS_KEY_FILE}"' EXIT
+    (umask 077 && printf '%s' "$${REX_TAILSCALE_AUTH_KEY}" > "$${TS_KEY_FILE}")
+    START_ARGS+=(--tailscale-auth-key-file "$${TS_KEY_FILE}")
+  fi
+fi
+# Containers have no systemd, and a server that a client starts exits after the last client leaves,
+# so start a persistent server here.
+rex server start $${START_ARGS[@]+"$${START_ARGS[@]}"}
+if [ -n "$${TS_KEY_FILE}" ]; then
+  rm -f "$${TS_KEY_FILE}"
+  trap - EXIT
+fi
+rex server status
+
+if [ "$${SETUP_SKILL}" = "true" ]; then
+  SKILL_ARGS=()
+  for agent in $${SKILL_AGENTS}; do
+    SKILL_ARGS+=(--agent "$${agent}")
+  done
+  rex skill setup $${SKILL_ARGS[@]+"$${SKILL_ARGS[@]}"} || echo "WARNING: rex skill setup failed. Run it again by hand with: rex skill setup"
+fi
+
+echo "Rex server is running. In Rex for Mac, add the remote host ssh://$${WORKSPACE_HOST} (after coder config-ssh)."
+if [ "$${PAIR_RELAY}" = "true" ]; then
+  echo "To use Rex on iPhone or iPad, open the Pair phone app in this workspace and scan its code."
+fi
+if [ "$${TAILSCALE}" = "true" ]; then
+  echo "Rex also serves on your tailnet as $${TS_HOSTNAME}. Open the Pair over Tailscale app to pair a device."
+fi

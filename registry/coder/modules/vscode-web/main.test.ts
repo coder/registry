@@ -1,11 +1,4 @@
-import {
-  describe,
-  expect,
-  it,
-  beforeAll,
-  afterEach,
-  setDefaultTimeout,
-} from "bun:test";
+import { describe, expect, it, beforeAll, afterEach } from "bun:test";
 import {
   runTerraformApply,
   runTerraformInit,
@@ -13,10 +6,8 @@ import {
   execContainer,
   removeContainer,
   findResourceInstance,
+  withJq,
 } from "~test";
-
-// Set timeout to 2 minutes for tests that install packages
-setDefaultTimeout(2 * 60 * 1000);
 
 // Mock vscode-web CLI that records every `--install-extension <id>` call as
 // "INSTALLED:<id>" on stdout so tests can assert which extensions the script
@@ -176,12 +167,10 @@ chmod +x /tmp/vscode-web/bin/code-server`,
       settings: '{"new.setting": "new_value"}',
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
 
-    // Install jq and create mock code-server CLI
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
+    // Create mock code-server CLI
     await execContainer(containerId, [
       "bash",
       "-c",
@@ -231,18 +220,8 @@ chmod +x /tmp/vscode-web/bin/code-server`,
       settings: '{"new.setting": "new_value"}',
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer("python:3.12-slim");
     cleanupContainers.push(containerId);
-
-    // Install python3 (ubuntu:22.04 doesn't have it by default)
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, [
-      "apt-get",
-      "install",
-      "-y",
-      "-qq",
-      "python3",
-    ]);
 
     // Create mock code-server CLI (no jq installed)
     await execContainer(containerId, [
@@ -348,11 +327,8 @@ chmod +x /tmp/vscode-web/bin/code-server`,
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
-
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
 
     await execContainer(containerId, [
       "bash",
@@ -392,11 +368,8 @@ JSONCEOF`,
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
-
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
 
     await execContainer(containerId, [
       "bash",
@@ -441,11 +414,8 @@ JSONCEOF`,
       workspace: "/root/team.code-workspace",
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
-
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
 
     await execContainer(containerId, [
       "bash",
@@ -488,7 +458,7 @@ JSONCEOF`,
       script.script,
     ]);
 
-    expect(result.exitCode).toBe(0);
+    expect(result.exitCode, result.stderr + result.stdout).toBe(0);
     expect(result.stdout).toContain("INSTALLED:ms-python.python");
     expect(result.stdout).toContain("INSTALLED:dbaeumer.vscode-eslint");
   });
@@ -538,11 +508,8 @@ chmod +x /tmp/vscode-web/bin/code-server`,
       auto_install_extensions: true,
     });
 
-    const containerId = await runContainer("ubuntu:22.04");
+    const containerId = await runContainer(await withJq("ubuntu:22.04"));
     cleanupContainers.push(containerId);
-
-    await execContainer(containerId, ["apt-get", "update", "-qq"]);
-    await execContainer(containerId, ["apt-get", "install", "-y", "-qq", "jq"]);
 
     // Pre-bake the cached server; the download is skipped, so no curl/tar stub
     // is needed. The recommendations path must still run.
