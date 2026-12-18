@@ -1,9 +1,5 @@
-# All inputs are finite and caller-supplied. There is no discovery, no
-# provisioning, and no secret handling: tokens and the helper bearer stay
-# out of Terraform state, URLs, and logs. Validation mirrors the app-side
-# parser (ios/RoamCore/Sources/RoamCore/Coder.swift): exact HTTPS origin,
-# UUID workspace, absolute config/folder paths without "." or ".."
-# segments, and lowercase DNS-label slugs.
+# OrrisDev launch links require an HTTPS origin, a workspace UUID, absolute
+# paths without "." or ".." segments, and a lowercase DNS-label app slug.
 
 variable "subagent_id" {
   description = "Dev Container sub-agent both apps bind to (coder_devcontainer.<name>[*].subagent_id). Same value for helper and launcher; never the parent agent."
@@ -14,24 +10,13 @@ variable "subagent_id" {
   }
 }
 
-variable "start_count" {
-  description = "Pass data.coder_workspace.me.start_count so both apps exist only while the workspace runs."
-  type        = number
-  default     = 1
-
-  validation {
-    condition     = var.start_count == 0 || var.start_count == 1
-    error_message = "start_count must be 0 or 1 (normally data.coder_workspace.me.start_count)."
-  }
-}
-
 variable "deployment_origin" {
-  description = "Deployment's externally reachable exact HTTPS origin, e.g. https://coder.example.com. No path, query, fragment, or credentials."
+  description = "Externally reachable HTTPS origin, with a DNS hostname or IPv4 address, optional port and optional trailing slash."
   type        = string
 
   validation {
-    condition     = can(regex("^https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(:[0-9]{1,5})?$", var.deployment_origin)) && length(var.deployment_origin) <= 2048 && try(tonumber(regex(":([0-9]+)$", var.deployment_origin)[0]) >= 1 && tonumber(regex(":([0-9]+)$", var.deployment_origin)[0]) <= 65535, true)
-    error_message = "deployment_origin must be the exact HTTPS origin (scheme https, host only, no path/query/fragment/credentials/wildcard)."
+    condition     = can(regex("^https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(:[0-9]{1,5})?$", trimsuffix(var.deployment_origin, "/"))) && length(var.deployment_origin) <= 2048 && try(tonumber(regex(":([0-9]+)/?$", var.deployment_origin)[0]) >= 1 && tonumber(regex(":([0-9]+)/?$", var.deployment_origin)[0]) <= 65535, true)
+    error_message = "deployment_origin must be an HTTPS origin with a DNS hostname or IPv4 address and an optional port from 1 to 65535."
   }
 }
 

@@ -6,7 +6,6 @@ mock_provider "coder" {}
 
 variables {
   subagent_id       = "11111111-1111-1111-1111-111111111111"
-  start_count       = 1
   deployment_origin = "https://coder.example.com"
   workspace_id      = "33333333-3333-3333-3333-333333333333"
   config_path       = "/home/coder/repo/.devcontainer/devcontainer.json"
@@ -38,15 +37,15 @@ run "launcher_url_encodes_all_fields" {
     error_message = "Launcher slug output must match the default open slug."
   }
   assert {
-    condition     = coder_app.orrisdev_helper[0].agent_id == var.subagent_id && coder_app.open_in_orrisdev[0].agent_id == var.subagent_id
+    condition     = coder_app.orrisdev_helper.agent_id == var.subagent_id && coder_app.open_in_orrisdev.agent_id == var.subagent_id
     error_message = "Both apps must attach to the exact selected nested agent."
   }
   assert {
-    condition     = coder_app.orrisdev_helper[0].share == "owner" && coder_app.orrisdev_helper[0].subdomain && !coalesce(coder_app.orrisdev_helper[0].external, false) && coder_app.open_in_orrisdev[0].external
+    condition     = coder_app.orrisdev_helper.share == "owner" && coder_app.orrisdev_helper.subdomain && !coalesce(coder_app.orrisdev_helper.external, false) && coder_app.open_in_orrisdev.external
     error_message = "The helper stays private/subdomain/non-external and the launcher stays external."
   }
   assert {
-    condition     = coder_app.open_in_orrisdev[0].url == output.launcher_url && coder_app.orrisdev_helper[0].url == "http://localhost:8443"
+    condition     = coder_app.open_in_orrisdev.url == output.launcher_url && coder_app.orrisdev_helper.url == "http://localhost:8443"
     error_message = "Outputs must describe the actual app resources."
   }
 }
@@ -59,7 +58,7 @@ run "configured_https_loopback_is_preserved" {
   }
 
   assert {
-    condition     = coder_app.orrisdev_helper[0].url == "https://127.0.0.1:9443"
+    condition     = coder_app.orrisdev_helper.url == "https://127.0.0.1:9443"
     error_message = "The helper route must use the configured HTTPS loopback URL."
   }
 }
@@ -84,7 +83,7 @@ run "rejects_origin_credentials" {
 
 run "rejects_invalid_origin_port" {
   command = plan
-  variables { deployment_origin = "https://coder.example.com:99999" }
+  variables { deployment_origin = "https://coder.example.com:99999/" }
   expect_failures = [var.deployment_origin]
 }
 
@@ -106,12 +105,27 @@ run "rejects_unicode_byte_overflow" {
   expect_failures = [var.workspace_folder]
 }
 
-run "stopped_workspace_has_no_apps" {
+run "rejects_encoded_launcher_url_overflow" {
   command = plan
-  variables { start_count = 0 }
+
+  variables {
+    config_path      = "/${join("", [for i in range(1024) : "éé"])}"
+    workspace_folder = "/${join("", [for i in range(1024) : "éé"])}"
+  }
+
+  expect_failures = [var.config_path, var.workspace_folder]
+}
+
+run "accepts_origin_with_trailing_slash" {
+  command = plan
+
+  variables {
+    deployment_origin = "https://coder.example.com:8443/"
+  }
+
   assert {
-    condition     = length(coder_app.orrisdev_helper) == 0 && length(coder_app.open_in_orrisdev) == 0
-    error_message = "A stopped workspace must register no apps."
+    condition     = strcontains(output.launcher_url, "deployment=https%3A%2F%2Fcoder.example.com%3A8443%2F&")
+    error_message = "A Coder access URL with a trailing slash must remain usable in the launcher."
   }
 }
 
@@ -179,7 +193,7 @@ run "rejects_non_loopback_helper_url" {
   command = plan
 
   variables {
-    helper_loopback_url = "http://helper.example.com:8443"
+    helper_loopback_url = "https://helper.example.com:8443"
   }
 
   expect_failures = [var.helper_loopback_url]

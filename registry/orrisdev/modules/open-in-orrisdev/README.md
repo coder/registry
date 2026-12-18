@@ -1,24 +1,36 @@
 ---
 display_name: Open in OrrisDev
-description: Add an OrrisDev launcher and private helper route to an existing Dev Container
-icon: ../../../../.icons/terminal.svg
+description: Add an OrrisDev launcher and private workspace route to an existing Dev Container
+icon: ../../../../.icons/code.svg
 verified: false
 tags: [ide, editor, devcontainers, ipad]
 ---
 
 # Open in OrrisDev
 
-Add **Open in OrrisDev** to an existing Terraform-managed Dev Container. The module registers an external launcher and an owner-private subdomain app for an already installed OrrisDev helper. Both attach to the selected container's sub-agent.
+Open an existing Terraform-managed Coder Dev Container in OrrisDev on iPad.
+The module registers an external launcher and an owner-private subdomain app on
+the same Dev Container sub-agent.
 
-The module installs no software and creates no workspace or Dev Container. Prepare the Dev Container with the trusted OrrisDev Feature, persistent storage and wildcard HTTPS ingress first. Credentials are entered separately in OrrisDev; none belong in Terraform or launch URLs.
+## Prepare the Dev Container
+
+Install the OrrisDev Dev Container Feature
+(`ghcr.io/orrisdev/features/orrisdev-helper:1`) in the project's Dev Container
+configuration. The Feature starts the workspace service at container startup.
+Provide the read-only workspace pairing identity, persistent project storage,
+and a full-label wildcard HTTPS app domain such as `*.apps.example.com`.
+Enable the integration for projects the workspace owner trusts.
+[Coder setup guide](https://orrisdev.com/coder/)
+
+## Add the module
 
 ```tf
 module "open_in_orrisdev" {
   source  = "registry.coder.com/orrisdev/open-in-orrisdev/coder"
   version = "0.1.0"
+  count   = data.coder_workspace.me.start_count
 
   subagent_id       = coder_devcontainer.repo[0].subagent_id
-  start_count       = data.coder_workspace.me.start_count
   deployment_origin = data.coder_workspace.me.access_url
   workspace_id      = data.coder_workspace.me.id
   config_path       = "/home/coder/repo/.devcontainer/devcontainer.json"
@@ -26,10 +38,24 @@ module "open_in_orrisdev" {
 }
 ```
 
-Use the public deployment origin and the exact configuration/folder reported by Coder. The helper listens on `http://localhost:8443` by default, with Coder serving the app route over HTTPS. Set `helper_loopback_url` if your helper uses a different loopback port or is configured for HTTPS. Use unique app slugs for multiple containers. Keep both resources on `subagent_id`, rather than the parent agent.
+Use the same start count on the Dev Container and the module. When a workspace
+stops, Terraform skips the module and its sub-agent lookup. Match the paths
+reported by Coder and use distinct app slugs if the workspace has multiple
+Dev Containers.
 
-The launcher carries only deployment, workspace UUID, configuration, folder and helper slug. It authorizes nothing. OrrisDev authenticates the account and revalidates the exact container/private helper before attaching. Coder supplies its normal TLS proxy and application authorization behavior.
+`deployment_origin` must be the address the iPad uses to reach Coder, with
+HTTPS and a DNS hostname or IPv4 address. Terraform rejects HTTP, IPv6 literals
+and hostnames containing underscores while the module is enabled. Leave the
+module out of templates for those deployments.
 
-The module has 16 mocked, plan-only checks with Terraform 1.14.3 and Coder provider 2.20.0. Running the tests requires Terraform 1.7 or later.
+Coder serves the private workspace route over HTTPS and forwards to
+`http://localhost:8443` inside the container by default. Set
+`helper_loopback_url` if the service uses a different port or loopback HTTPS.
 
-Start/stop, rebuild, helper installation/enrollment and account administration stay with the environment owner. This module supports explicit Terraform-managed Dev Containers; automatically discovered container customizations and path apps are outside its scope.
+## Connect from iPad
+
+In Safari, open the running workspace and tap **Open in OrrisDev**. Select
+the connected Coder account that owns the workspace or choose **Sign In in
+Browser**. Use a personal API token if browser sign-in is unavailable.
+OrrisDev verifies the exact Dev Container and pairs through the private app.
+Keep credentials in OrrisDev and out of Terraform and the launcher link.

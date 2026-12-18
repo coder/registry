@@ -15,11 +15,5 @@ output "open_slug" {
 
 output "launcher_url" {
   description = "The orrisdev://coder/open URL the launcher app registers. Carries deployment, workspace, config, folder, and helper slug only; no tokens or helper endpoint."
-  value = join("", [
-    "orrisdev://coder/open?deployment=", urlencode(var.deployment_origin),
-    "&workspace=", urlencode(var.workspace_id),
-    "&config=", urlencode(var.config_path),
-    "&folder=", urlencode(var.workspace_folder),
-    "&app=", urlencode(var.helper_slug),
-  ])
+  value       = local.launcher_url
 }
