@@ -10,7 +10,7 @@
 
 What I or my agent did before asking for review:
 
-- [ ] I ran the [module scorecard](https://github.com/coder/registry/blob/main/.github/scorecard/SCORECARD.md) and pasted the results below
+- [ ] I ran the [module scorecard](https://github.com/coder/registry/blob/main/.agents/skills/module-scorecard/SCORECARD.md) and pasted the results below
 - [ ] I tested the create workspace flow and this module's functionality end to end
 - [ ] I uploaded a video or screenshots of that test below (required)
 

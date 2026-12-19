@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ARG_CONTAINER_NAME='${ARG_CONTAINER_NAME}'
+ARG_DOCKER_HOST_B64='${ARG_DOCKER_HOST_B64}'
+
+if [ -n "$${ARG_DOCKER_HOST_B64}" ]; then
+  DOCKER_HOST="$(printf '%s' "$${ARG_DOCKER_HOST_B64}" | base64 -d)"
+  export DOCKER_HOST
+fi
+
+if ! command -v docker >/dev/null 2>&1 || ! docker inspect "$${ARG_CONTAINER_NAME}" >/dev/null 2>&1; then
+  exit 0
+fi
+
+# Stop, do not kill: a killed container keeps its licence seat for several minutes.
+docker stop --time 300 "$${ARG_CONTAINER_NAME}" >/dev/null
+docker rm "$${ARG_CONTAINER_NAME}" >/dev/null
+echo "BrowserBox container $${ARG_CONTAINER_NAME} stopped and removed."
