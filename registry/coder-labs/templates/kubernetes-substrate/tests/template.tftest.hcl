@@ -28,6 +28,10 @@ run "isolated_allows_only_coder" {
   command = plan
 
   assert {
+    condition     = data.coder_parameter.network_isolation.form_type == "radio" && alltrue([for option in data.coder_parameter.network_isolation.option : length(option.icon) > 0])
+    error_message = "Use radio options with icons because the dropdown only displays text."
+  }
+  assert {
     condition     = local.policy.rules[0].tlsPassthrough.hostnames == tolist(["coder.example.com"])
     error_message = "Fully isolated must allow no hosts besides Coder."
   }

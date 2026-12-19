@@ -56,7 +56,7 @@ data "coder_parameter" "network_isolation" {
   display_name = "Network isolation"
   description  = "What the workspace can reach in addition to Coder. The Substrate egress gateway enforces it by host name, outside the microVM. Everything else, UDP included, is blocked. You cannot change it after create."
   type         = "string"
-  form_type    = "dropdown"
+  form_type    = "radio"
   default      = "isolated"
   # Immutable, so a workspace cannot widen its own network access.
   mutable = false
