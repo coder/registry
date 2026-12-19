@@ -57,13 +57,12 @@ Then set `license_key_file = "/home/coder/.browserbox-license.key"` (use your wo
 
 ## Docker inside the workspace
 
-The stock Docker starter template (`coder templates init --id docker`) does **not** work as it is: its workspace container has no Docker daemon. Use a workspace image that contains Docker Engine (for example `docker.io` installed in the image), add the workspace user to the `docker` group in that image, install [Sysbox](https://github.com/nestybox/sysbox) on the Docker host, and start the daemon in the agent's startup script. A minimal diff to the starter template:
+The stock Docker starter template (`coder templates init --id docker`) does **not** work as it is: its workspace container has no Docker daemon. Install [Sysbox](https://github.com/nestybox/sysbox) on the Docker host, run the workspace container with its runtime, and start the daemon in the agent's startup script. The starter's image, `codercom/enterprise-base:ubuntu`, already contains Docker Engine and has its user `coder` in the `docker` group; with another image, install Docker Engine and add the workspace user to the `docker` group (`usermod -aG docker <user>`) when building it. A minimal diff to the starter template:
 
 ```diff
  resource "docker_container" "workspace" {
    count = data.coder_workspace.me.start_count
--  image = "codercom/enterprise-base:ubuntu"
-+  image = "my-registry/workspace-with-docker:1" # docker.io installed, then: RUN usermod -aG docker coder
+   image = "codercom/enterprise-base:ubuntu"
 +  runtime = "sysbox-runc"
    ...
  }
