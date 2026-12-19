@@ -64,6 +64,7 @@ The stock Docker starter template (`coder templates init --id docker`) does **no
    count = data.coder_workspace.me.start_count
    image = "codercom/enterprise-base:ubuntu"
 +  runtime = "sysbox-runc"
++  destroy_grace_seconds = 330
    ...
  }
 
@@ -106,6 +107,8 @@ Not tested: Envbox (Kubernetes only), Sysbox on Kubernetes, rootless Podman, a D
 ## Stopping and the license seat
 
 The container is stopped with `docker stop --time 300` and then removed, both when the workspace stops (a `run_on_stop` script) and before each start. A container that is killed instead of stopped keeps its license seat for several minutes, so a quick restart would be refused. The container has no restart policy: it is started each time the workspace starts.
+
+When Docker runs inside the workspace container, removing that container also takes BrowserBox with it. Set `destroy_grace_seconds = 330` on the workspace's `docker_container` so Terraform tries to stop it first and leaves the stop script time to finish (not tested).
 
 ## Several workspaces
 
