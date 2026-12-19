@@ -28,12 +28,12 @@ module "browserbox" {
 
 - Terraform 1.9 or newer.
 - An x86_64 Linux workspace with a Docker daemon **running inside the workspace** (the workspace host's own daemon, Docker Engine inside a Sysbox workspace container, or rootless Docker with `docker_host` set to its socket), and at least 4 GB RAM. A daemon on another host is not supported: the container port is published on the workspace's loopback and the license key file and `data_dir` are bind-mounted on the daemon's host.
-- A BrowserBox license key in `license_key_file` (recommended, so the key stays out of Terraform state) or `license_key` (sensitive, injected with `coder_env` as `BROWSERBOX_LICENSE_KEY`).
+- A BrowserBox license key in `license_key_file` (recommended, so the key stays out of Terraform state) or `license_key` (sensitive, but injected with `coder_env` as `BROWSERBOX_LICENSE_KEY`, so every workspace process can read it).
 - Subdomain apps need a wildcard access URL on the Coder deployment (`subdomain = true`, the default).
 
 ## Getting the license key into the workspace
 
-`/run/secrets/browserbox-license.key` in the examples above is a path you choose; nothing creates it for you, and `/run` is root-owned. The module needs no sudo, so use a file in the workspace home. This example takes the key as a sensitive template variable (set it with `coder templates push --variable browserbox_license=...`; `coder_parameter` has no sensitive option) and writes it with mode 600. The module's start script fails with "license_key_file is not readable" if the file is missing:
+`/run/secrets/browserbox-license.key` in the examples above is a path you choose; nothing creates it for you, and `/run` is root-owned. The module needs no sudo, so use a file in the workspace home. This example takes the key as a sensitive template variable (set it with `coder templates push --variable browserbox_license=...`; `coder_parameter` has no sensitive option) and passes it to one script, which writes it with mode 600. The module's start script fails with "license_key_file is not readable" if the file is missing:
 
 ```tf
 variable "browserbox_license" {
@@ -48,28 +48,22 @@ resource "coder_script" "browserbox_license" {
   run_on_start = true
   script       = <<-EOT
     umask 077
-    printf '%s' "$KEY" > "$HOME/.browserbox-license.key"
+    printf '%s' '${base64encode(var.browserbox_license)}' | base64 -d > "$HOME/.browserbox-license.key"
   EOT
-}
-
-resource "coder_env" "browserbox_license_value" {
-  agent_id = coder_agent.main.id
-  name     = "KEY"
-  value    = var.browserbox_license
 }
 ```
 
-Then set `license_key_file = "/home/coder/.browserbox-license.key"` (use your workspace user's home). A key passed this way is stored in Terraform state; use `license_key_file` with a secret mounted by your own platform if that matters to you. The two scripts are not ordered: if the module's start script runs first it exits with the error above, and restarting the workspace fixes it, because the file then exists.
+Then set `license_key_file = "/home/coder/.browserbox-license.key"` (use your workspace user's home). The key is not set as a workspace environment variable, but any process running as the workspace user can still read the file (and the script while it runs). A key passed this way is also stored in Terraform state; use `license_key_file` with a secret mounted by your own platform if that matters to you. The two scripts are not ordered: if the module's start script runs first it exits with the error above, and restarting the workspace fixes it, because the file then exists.
 
 ## Docker inside the workspace
 
-The stock Docker starter template (`coder templates init --id docker`) does **not** work as it is: its workspace container has no Docker daemon. Use a workspace image that contains Docker Engine (for example `docker.io` installed in the image), install [Sysbox](https://github.com/nestybox/sysbox) on the Docker host, and start the daemon in the agent's startup script. A minimal diff to the starter template:
+The stock Docker starter template (`coder templates init --id docker`) does **not** work as it is: its workspace container has no Docker daemon. Use a workspace image that contains Docker Engine (for example `docker.io` installed in the image), add the workspace user to the `docker` group in that image, install [Sysbox](https://github.com/nestybox/sysbox) on the Docker host, and start the daemon in the agent's startup script. A minimal diff to the starter template:
 
 ```diff
  resource "docker_container" "workspace" {
    count = data.coder_workspace.me.start_count
 -  image = "codercom/enterprise-base:ubuntu"
-+  image = "my-registry/workspace-with-docker:1" # your image with docker.io installed
++  image = "my-registry/workspace-with-docker:1" # docker.io installed, then: RUN usermod -aG docker coder
 +  runtime = "sysbox-runc"
    ...
  }
@@ -77,13 +71,11 @@ The stock Docker starter template (`coder templates init --id docker`) does **no
  resource "coder_agent" "main" {
 +  startup_script = <<-EOT
 +    sudo dockerd >/tmp/dockerd.log 2>&1 &
-+    for i in $(seq 1 30); do [ -S /var/run/docker.sock ] && break; sleep 1; done
-+    sudo chmod 666 /var/run/docker.sock
 +  EOT
  }
 ```
 
-The module itself uses no sudo; the lines above are for starting the daemon only. See [Docker in workspaces](https://coder.com/docs/admin/templates/extending-templates/docker-in-workspaces) for the options Coder supports.
+Any process running as the workspace user, including an agent, can control this Docker daemon, which is root-level access: this is safe on Sysbox or VM-backed workspaces only. The module itself uses no sudo; the lines above are for starting the daemon only. See [Docker in workspaces](https://coder.com/docs/admin/templates/extending-templates/docker-in-workspaces) for the options Coder supports.
 
 ## Host settings
 
