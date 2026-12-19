@@ -1,8 +1,7 @@
-# Lets coder-bridge manage actors in the coder atespace. Create it with
-#   kubectl ate create access-policy -a coder -f access-policy.yaml
+# Replace the namespace and ServiceAccount with the dedicated provisioner's identity.
 metadata:
   name: default
 bindings:
   - role: editor
     members:
-      - user:system:serviceaccount:coder-bridge:bridge
+      - user:system:serviceaccount:coder:substrate-provisioner

@@ -1,254 +1,54 @@
 terraform {
+  required_version = ">= 1.6"
   required_providers {
     coder = {
       source  = "coder/coder"
       version = ">= 2.12"
     }
-    # A small REST provider instead of hashicorp/kubernetes. It starts much
-    # faster, and Terraform is most of the time of a prebuild claim.
-    restapi = {
-      source  = "Mastercard/restapi"
-      version = "3.0.0"
-    }
   }
 }
 
-# The workspace runs as an Agent Substrate actor in a Cloud Hypervisor
-# microVM, on a separate Kubernetes cluster. Terraform writes only two
-# objects to the Coder cluster, and coder-bridge in the Substrate cluster
-# does the rest:
-#
-#   - a ConfigMap for the life of the workspace, with the network profile.
-#     coder-bridge creates the actor and its egress policy, and deletes the
-#     actor when the ConfigMap goes away.
-#   - a Secret with the agent token while the workspace is started.
-#     coder-bridge resumes the actor while it exists and suspends it when it
-#     goes away. A suspended actor keeps its memory and files.
-
-variable "namespace" {
+variable "atespace" {
+  description = "Private Substrate atespace. Only trusted provisioners and administrators may read actor templates."
   type        = string
-  description = "Namespace in the Coder cluster that coder-bridge reads. Create it with cluster/coder-cluster.yaml."
-  default     = "coder-substrate"
+  default     = "coder-native"
   validation {
-    condition     = trimspace(var.namespace) != ""
-    error_message = "namespace must not be empty."
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.atespace))
+    error_message = "Use a DNS label for the atespace."
+  }
+}
+
+variable "image" {
+  description = "Linux microVM workspace image with the Coder CLI, pinned by digest."
+  type        = string
+  validation {
+    condition     = can(regex("^[^[:space:]]+@sha256:[a-f0-9]{64}$", var.image))
+    error_message = "Pin the workspace image with @sha256:<digest>."
+  }
+}
+
+variable "token_file" {
+  description = "Path to the provisioner's projected Substrate service account token, not the Coder agent token."
+  type        = string
+  default     = "/var/run/ate/token"
+  validation {
+    condition     = startswith(var.token_file, "/")
+    error_message = "Provide an absolute token file path."
   }
 }
 
 variable "prebuild_instances" {
+  description = "Number of prebuilds per fixed profile. Each prebuild occupies a worker."
   type        = number
-  description = "Prebuilt workspaces for each preset. Each one keeps a Substrate worker busy. Prebuilds need Coder Premium. Set to 0 to turn them off."
-  default     = 1
+  default     = 0
   validation {
     condition     = var.prebuild_instances >= 0 && floor(var.prebuild_instances) == var.prebuild_instances
-    error_message = "prebuild_instances must be a whole number of at least 0."
+    error_message = "Use a nonnegative whole number."
   }
-}
-
-variable "kube_api_url" {
-  type        = string
-  description = "Kubernetes API of the Coder cluster. The default is the in-cluster address, for a provisioner that runs in the Coder cluster."
-  default     = "https://kubernetes.default.svc"
-}
-
-variable "kube_token_path" {
-  type        = string
-  description = "File with the token that the provisioner uses for the Kubernetes API."
-  default     = "/var/run/secrets/kubernetes.io/serviceaccount/token"
-}
-
-variable "kube_ca_path" {
-  type        = string
-  description = "File with the CA certificate of the Kubernetes API."
-  default     = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
 }
 
 data "coder_workspace" "me" {}
 data "coder_provisioner" "me" {}
-
-provider "restapi" {
-  uri                  = var.kube_api_url
-  root_ca_file         = var.kube_ca_path
-  write_returns_object = true
-  headers = {
-    Authorization = sensitive("Bearer ${trimspace(file(var.kube_token_path))}")
-  }
-}
-
-locals {
-  github_hosts = [
-    "github.com",                           # git clone
-    "api.github.com",                       # gh CLI
-    "codeload.github.com",                  # archive downloads
-    "objects.githubusercontent.com",        # release downloads
-    "raw.githubusercontent.com",            # raw file reads
-    "release-assets.githubusercontent.com", # release downloads
-  ]
-
-  # What a workspace can reach in addition to Coder. Substrate rules name
-  # host names only, so there is no Public internet profile. Do not add
-  # hosts that store user content, because the workspace can send data to
-  # them.
-  profiles = {
-    "isolated" = {
-      display_name = "Fully isolated"
-      description  = "Coder only. No internet and no DNS. For untrusted code and sensitive data."
-      icon         = "/emojis/1f512.png"
-      hosts        = []
-      custom       = false
-    }
-    "github" = {
-      display_name = "GitHub only"
-      description  = "Coder and GitHub. For bots that read a repo and comment on PRs."
-      icon         = "/icon/github.svg"
-      hosts        = local.github_hosts
-      custom       = false
-    }
-    "development" = {
-      display_name = "GitHub and package registries"
-      description  = "Coder, GitHub, npm, the Go module proxy, and PyPI. For builds and tests."
-      icon         = "/emojis/1f4e6.png"
-      hosts = concat(local.github_hosts, [
-        "registry.npmjs.org",
-        "proxy.golang.org",
-        "sum.golang.org",
-        "storage.googleapis.com",
-        "pypi.org",
-        "files.pythonhosted.org",
-      ])
-      custom = false
-    }
-    "custom" = {
-      display_name = "Custom"
-      description  = "Coder and the host names and ports that you type below."
-      icon         = "/emojis/270f.png"
-      hosts        = []
-      custom       = true
-    }
-  }
-}
-
-data "coder_parameter" "network_isolation" {
-  name         = "network_isolation"
-  display_name = "Network isolation"
-  description  = "What the workspace can reach in addition to Coder. The Substrate egress gateway enforces it by host name, outside the microVM. Everything else, UDP included, is blocked. You cannot change it after create."
-  type         = "string"
-  form_type    = "dropdown"
-  default      = "isolated"
-  # Immutable, so a workspace cannot widen its own network access.
-  mutable = false
-  order   = 1
-
-  dynamic "option" {
-    for_each = local.profiles
-    content {
-      name        = option.value.display_name
-      description = option.value.description
-      value       = option.key
-      icon        = option.value.icon
-    }
-  }
-}
-
-locals {
-  profile = local.profiles[data.coder_parameter.network_isolation.value]
-  actor   = "ws-${data.coder_workspace.me.id}"
-
-  custom       = local.profile.custom
-  custom_hosts = local.custom ? distinct([for h in jsondecode(data.coder_parameter.custom_hosts[0].value) : lower(trimspace(h)) if trimspace(h) != ""]) : []
-  custom_ports = local.custom ? [for p in jsondecode(data.coder_parameter.custom_ports[0].value) : tonumber(p)] : []
-
-  # A host is an exact name with a dot, or "*." and at least two more
-  # labels. Substrate accepts no other wildcard and no IP address. The
-  # gateway resolves names in the Substrate cluster and may apply its DNS
-  # search domains, so "<service>.<namespace>" can reach a cluster
-  # service. The last label must therefore look like a public TLD: letters
-  # only, or an "xn--" IDN label. That rejects every namespace name with a
-  # hyphen or digit, and the blocked suffixes reject "default" and the
-  # internal names. Keep this rule the same as validHost in
-  # bridge/cmd/coder-bridge.
-  host_label       = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
-  host_pattern     = "^(\\*\\.)?(${local.host_label}\\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$"
-  blocked_suffixes = ["localhost", "local", "internal", "cluster.local", "svc", "localdomain", "default"]
-  custom_bad = [
-    for h in local.custom_hosts : h
-    if !can(regex(local.host_pattern, h)) ||
-    anytrue([for b in local.blocked_suffixes : h == b || endswith(h, ".${b}")])
-  ]
-  custom_problems = local.custom ? length(local.custom_bad) + (length(local.custom_hosts) == 0 ? 1 : 0) + (length(local.custom_ports) == 0 ? 1 : 0) : 0
-
-  egress_hosts = local.custom ? local.custom_hosts : local.profile.hosts
-  egress_ports = local.custom ? local.custom_ports : [443]
-
-  # No owner or workspace name: they change when someone claims a prebuild,
-  # and an update there would add API calls to the claim.
-  labels = {
-    "app.kubernetes.io/part-of" = "coder-substrate"
-    "coder.com/actor"           = local.actor
-    "com.coder.workspace.id"    = data.coder_workspace.me.id
-  }
-}
-
-data "coder_parameter" "custom_hosts" {
-  count        = local.custom ? 1 : 0
-  name         = "custom_hosts"
-  display_name = "Custom: host names"
-  description  = "Starts with GitHub and npm. Remove what you do not need, or type a host name such as api.example.com or *.example.com and press Enter."
-  type         = "list(string)"
-  form_type    = "tag-select"
-  default      = jsonencode(["github.com", "api.github.com", "registry.npmjs.org"])
-  mutable      = false
-  order        = 2
-}
-
-data "coder_parameter" "custom_ports" {
-  count        = local.custom ? 1 : 0
-  name         = "custom_ports"
-  display_name = "Custom: TCP ports"
-  description  = "The ports that the workspace can use on the hosts above. Substrate passes HTTPS through without decrypting it. It blocks protocols where the server speaks first, such as SSH."
-  type         = "list(string)"
-  form_type    = "multi-select"
-  default      = jsonencode(["443"])
-  mutable      = false
-  order        = 3
-  option {
-    name  = "443 (HTTPS)"
-    value = "443"
-  }
-  option {
-    name  = "80 (HTTP)"
-    value = "80"
-  }
-}
-
-# The number of problems in the Custom fields. It appears only while there
-# is one, and its validation blocks Create.
-data "coder_parameter" "custom_problems" {
-  count        = local.custom_problems > 0 ? 1 : 0
-  name         = "custom_problems"
-  display_name = "Custom: problems to fix"
-  type         = "number"
-  form_type    = "input"
-  default      = local.custom_problems
-  mutable      = true
-  order        = 4
-  styling      = jsonencode({ disabled = true })
-  validation {
-    min   = 0
-    max   = 0
-    error = length(local.custom_hosts) == 0 ? "Type at least one host name." : length(local.custom_ports) == 0 ? "Pick at least one port." : "Not a host name that Substrate can allow: ${join(", ", local.custom_bad)}."
-  }
-}
-
-resource "terraform_data" "custom_check" {
-  count = local.custom ? 1 : 0
-  lifecycle {
-    precondition {
-      condition     = local.custom_problems == 0
-      error_message = "Custom needs at least one valid host name and one port. Not valid: ${join(", ", local.custom_bad)}"
-    }
-  }
-}
 
 resource "coder_agent" "dev" {
   os   = "linux"
@@ -257,89 +57,134 @@ resource "coder_agent" "dev" {
 
   metadata {
     display_name = "Kernel"
-    key          = "0_kernel"
+    key          = "kernel"
     script       = "uname -r"
     interval     = 600
     timeout      = 5
   }
-  metadata {
-    display_name = "CPU Usage"
-    key          = "1_cpu_usage"
-    script       = "coder stat cpu"
-    interval     = 10
-    timeout      = 1
-  }
-  metadata {
-    display_name = "RAM Usage"
-    key          = "2_ram_usage"
-    script       = "coder stat mem"
-    interval     = 10
-    timeout      = 1
-  }
 }
 
-# For the life of the workspace. coder-bridge creates the actor and its
-# egress policy from it.
-resource "restapi_object" "workspace" {
-  depends_on                = [terraform_data.custom_check]
-  path                      = "/api/v1/namespaces/${var.namespace}/configmaps"
-  id_attribute              = "metadata/name"
-  ignore_all_server_changes = true
-  data = jsonencode({
-    apiVersion = "v1"
-    kind       = "ConfigMap"
-    metadata   = { name = local.actor, labels = local.labels }
-    data = {
-      hosts = jsonencode(local.egress_hosts)
-      ports = jsonencode(local.egress_ports)
+locals {
+  actor = "ws-${data.coder_workspace.me.id}"
+  cli = {
+    SPACE      = var.atespace
+    ACTOR      = local.actor
+    TOKEN_FILE = var.token_file
+  }
+  # A cold boot reads the current build's environment, not another VM's memory.
+  template = {
+    metadata       = { atespace = var.atespace, name = local.actor }
+    workerSelector = { matchLabels = { workload = "coder-microvm" } }
+    resources      = { limits = { cpuMillicores = 2000, memoryBytes = 4294967296 } }
+    snapshotConfig = {
+      goldenSnapshotConfig = { mode = "GOLDEN_SNAPSHOT_MODE_DISABLED" }
+      preferredFidelity    = "SNAPSHOT_FIDELITY_VOLUMES"
     }
-  })
-}
-
-# Only while the workspace is started. coder-bridge resumes the actor and
-# hands this token to it.
-resource "restapi_object" "agent" {
-  count                     = data.coder_workspace.me.start_count
-  path                      = "/api/v1/namespaces/${var.namespace}/secrets"
-  id_attribute              = "metadata/name"
-  ignore_all_server_changes = true
-  data = jsonencode({
-    apiVersion = "v1"
-    kind       = "Secret"
-    metadata   = { name = "${local.actor}-agent", labels = local.labels }
-    stringData = { token = coder_agent.dev.token }
-  })
-}
-
-resource "coder_metadata" "workspace" {
-  count       = data.coder_workspace.me.start_count
-  resource_id = restapi_object.agent[0].id
-  icon        = "/icon/memory.svg"
-  item {
-    key   = "actor"
-    value = "coder/${local.actor}"
-  }
-  item {
-    key   = "network"
-    value = local.profile.display_name
+    volumes = [{ name = "home", durableDir = {} }]
+    containers = [{
+      name            = "workspace"
+      image           = var.image
+      volumeMounts    = [{ name = "home", mountPath = "/home/coder" }]
+      securityContext = { capabilities = { add = ["CHOWN", "SETUID", "SETGID"] } }
+      command = ["/bin/sh", "-ec", <<-SH
+        chown 1000:1000 /home/coder
+        cd /home/coder || exit 1
+        exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /usr/local/bin/coder agent
+      SH
+      ]
+      env = [
+        { name = "HOME", value = "/home/coder" },
+        { name = "USER", value = "coder" },
+        { name = "CODER_AGENT_URL", value = data.coder_workspace.me.access_url },
+        # The agent's Tailscale client otherwise ignores the VM's only address (link-local).
+        { name = "AWS_LAMBDA_FUNCTION_NAME", value = "coder-substrate-actor" },
+        { name = "AWS_LAMBDA_FUNCTION_VERSION", value = "1" },
+        { name = "AWS_LAMBDA_INITIALIZATION_TYPE", value = "on-demand" },
+        { name = "AWS_LAMBDA_RUNTIME_API", value = "127.0.0.1:9" },
+      ]
+    }]
   }
 }
 
-data "coder_workspace_preset" "profile" {
-  for_each    = { for k, v in local.profiles : k => v if !v.custom }
-  name        = each.value.display_name
-  description = each.value.description
-  icon        = each.value.icon
-  default     = each.key == "isolated"
-  parameters = {
-    network_isolation = each.key
-  }
-  # A prebuild is a running actor with a connected agent. A claim keeps the
-  # actor and the agent token, and the agent only reinitializes.
-  dynamic "prebuilds" {
-    for_each = var.prebuild_instances > 0 ? [1] : []
-    content {
-      instances = var.prebuild_instances
+# The actor owns the home volume. Its template is immutable, so keep a
+# credential-free template for the suspended state and swap on each start.
+resource "terraform_data" "actor" {
+  input      = local.cli
+  depends_on = [terraform_data.custom_check]
+  lifecycle {
+    precondition {
+      condition     = can(regex("^https://[A-Za-z0-9.-]+(:443)?/?$", data.coder_workspace.me.access_url))
+      error_message = "Coder must have an HTTPS hostname on port 443."
     }
+    ignore_changes = [input.SPACE]
+    postcondition {
+      condition     = var.atespace == self.input.SPACE
+      error_message = "The atespace cannot change."
+    }
+  }
+  provisioner "local-exec" {
+    environment = merge(local.cli, {
+      TEMPLATE = jsonencode(local.template)
+      POLICY   = jsonencode(local.policy)
+    })
+    command = <<-SH
+      set -eu
+      ate() { kubectl-ate --token-file="$${TOKEN_FILE}" "$@"; }
+      printf '%s' "$${TEMPLATE}" | ate create actor-template -f -
+      # Terraform skips destroy provisioners for a failed creation.
+      trap 'ate delete actor-template "$${ACTOR}" -a "$${SPACE}"' EXIT
+      ate create actor "$${ACTOR}" -a "$${SPACE}" --template "$${ACTOR}"
+      trap 'ate delete actor "$${ACTOR}" -a "$${SPACE}" && ate delete actor-template "$${ACTOR}" -a "$${SPACE}"' EXIT
+      printf '%s' "$${POLICY}" | ate create egress-policy "$${ACTOR}" -a "$${SPACE}" -f -
+      trap - EXIT
+    SH
+  }
+  provisioner "local-exec" {
+    when        = destroy
+    environment = self.input
+    command     = <<-SH
+      set -eu
+      kubectl-ate --token-file="$${TOKEN_FILE}" delete actor "$${ACTOR}" -a "$${SPACE}"
+      kubectl-ate --token-file="$${TOKEN_FILE}" delete actor-template "$${ACTOR}" -a "$${SPACE}"
+    SH
+  }
+}
+
+resource "terraform_data" "running" {
+  count            = data.coder_workspace.me.start_count
+  depends_on       = [terraform_data.actor]
+  input            = local.cli
+  triggers_replace = [coder_agent.dev.token, var.image]
+
+  provisioner "local-exec" {
+    environment = merge(local.cli, {
+      TEMPLATE = sensitive(jsonencode(merge(local.template, {
+        metadata = { name = "${local.actor}-run", atespace = var.atespace }
+        containers = [merge(local.template.containers[0], {
+          env = concat(local.template.containers[0].env, [{ name = "CODER_AGENT_TOKEN", value = coder_agent.dev.token }])
+        })]
+      })))
+    })
+    command = <<-SH
+      set -eu
+      ate() { kubectl-ate --token-file="$${TOKEN_FILE}" "$@"; }
+      printf '%s' "$${TEMPLATE}" | ate create actor-template -f -
+      trap 'ate delete actor-template "$${ACTOR}-run" -a "$${SPACE}"' EXIT
+      ate update actor "$${ACTOR}" -a "$${SPACE}" --template "$${ACTOR}-run"
+      trap 'ate update actor "$${ACTOR}" -a "$${SPACE}" --template "$${ACTOR}" && ate delete actor-template "$${ACTOR}-run" -a "$${SPACE}"' EXIT
+      ate resume actor "$${ACTOR}" -a "$${SPACE}"
+      trap - EXIT
+    SH
+  }
+  provisioner "local-exec" {
+    when        = destroy
+    environment = self.input
+    command     = <<-SH
+      set -eu
+      ate() { kubectl-ate --token-file="$${TOKEN_FILE}" "$@"; }
+      ate suspend actor "$${ACTOR}" -a "$${SPACE}" --mode sync
+      ate update actor "$${ACTOR}" -a "$${SPACE}" --template "$${ACTOR}"
+      ate delete actor-template "$${ACTOR}-run" -a "$${SPACE}"
+    SH
   }
 }

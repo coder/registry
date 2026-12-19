@@ -15,11 +15,8 @@ mock_provider "coder" {
   }
 }
 
-mock_provider "restapi" {}
-
 variables {
-  kube_token_path = "tests/fixtures/token"
-  kube_ca_path    = "tests/fixtures/ca.crt"
+  image = "registry.example.org/workspace@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
 
 override_data {
@@ -31,33 +28,16 @@ run "isolated_allows_only_coder" {
   command = plan
 
   assert {
-    condition     = jsondecode(jsondecode(restapi_object.workspace.data).data.hosts) == []
+    condition     = local.policy.rules[0].tlsPassthrough.hostnames == tolist(["coder.example.com"])
     error_message = "Fully isolated must allow no hosts besides Coder."
   }
   assert {
-    condition     = jsondecode(jsondecode(restapi_object.workspace.data).data.ports) == [443]
-    error_message = "Fixed profiles must allow port 443 only."
+    condition     = local.template.snapshotConfig.goldenSnapshotConfig.mode == "GOLDEN_SNAPSHOT_MODE_DISABLED" && local.template.snapshotConfig.preferredFidelity == "SNAPSHOT_FIDELITY_VOLUMES" && local.template.containers[0].volumeMounts[0].mountPath == "/home/coder"
+    error_message = "Cold starts must preserve the home volume without cloning agent memory."
   }
   assert {
-    condition     = restapi_object.workspace.path == "/api/v1/namespaces/coder-substrate/configmaps"
-    error_message = "The ConfigMap must go to the namespace that coder-bridge reads."
-  }
-}
-
-run "names_follow_the_workspace_id" {
-  command = plan
-
-  assert {
-    condition     = jsondecode(restapi_object.workspace.data).metadata.name == "ws-0b6b6a5e-0000-4000-8000-000000000001"
-    error_message = "The ConfigMap must be named after the workspace ID, which coder-bridge uses as the actor name."
-  }
-  assert {
-    condition     = local.actor == "ws-0b6b6a5e-0000-4000-8000-000000000001" && length(restapi_object.agent) == 1 && restapi_object.agent[0].path == "/api/v1/namespaces/coder-substrate/secrets"
-    error_message = "A started workspace must have one agent Secret, named after the actor."
-  }
-  assert {
-    condition     = !contains(keys(jsondecode(restapi_object.workspace.data).metadata.labels), "com.coder.workspace.owner")
-    error_message = "Labels must not include the owner, which changes at a prebuild claim."
+    condition     = local.actor == "ws-0b6b6a5e-0000-4000-8000-000000000001" && length(terraform_data.running) == 1
+    error_message = "The running actor must follow the stable workspace ID."
   }
 }
 
@@ -70,7 +50,7 @@ run "github_profile" {
   }
 
   assert {
-    condition     = contains(jsondecode(jsondecode(restapi_object.workspace.data).data.hosts), "github.com") && !contains(jsondecode(jsondecode(restapi_object.workspace.data).data.hosts), "registry.npmjs.org")
+    condition     = contains(local.policy.rules[0].tlsPassthrough.hostnames, "github.com") && !contains(local.policy.rules[0].tlsPassthrough.hostnames, "registry.npmjs.org")
     error_message = "GitHub only must allow GitHub and not npm."
   }
 }
@@ -84,7 +64,7 @@ run "development_profile" {
   }
 
   assert {
-    condition     = contains(jsondecode(jsondecode(restapi_object.workspace.data).data.hosts), "registry.npmjs.org") && contains(jsondecode(jsondecode(restapi_object.workspace.data).data.hosts), "pypi.org")
+    condition     = contains(local.policy.rules[0].tlsPassthrough.hostnames, "registry.npmjs.org") && contains(local.policy.rules[0].tlsPassthrough.hostnames, "pypi.org")
     error_message = "GitHub and package registries must allow npm and PyPI."
   }
 }
@@ -98,12 +78,13 @@ run "stopped_workspace_has_no_token" {
       id          = "0b6b6a5e-0000-4000-8000-000000000001"
       start_count = 0
       transition  = "stop"
+      access_url  = "https://coder.example.com"
     }
   }
 
   assert {
-    condition     = length(restapi_object.agent) == 0
-    error_message = "A stopped workspace must have no agent Secret, so coder-bridge suspends the actor."
+    condition     = length(terraform_data.running) == 0 && !contains([for e in local.template.containers[0].env : e.name], "CODER_AGENT_TOKEN")
+    error_message = "A stopped workspace must have no active template or agent token."
   }
 }
 
@@ -124,11 +105,11 @@ run "custom_hosts_and_ports" {
   }
 
   assert {
-    condition     = jsondecode(jsondecode(restapi_object.workspace.data).data.hosts) == ["*.example.com", "github.com"]
+    condition     = local.policy.rules[0].tlsPassthrough.hostnames == tolist(["coder.example.com", "*.example.com", "github.com"])
     error_message = "Custom hosts must be trimmed, lower case, and unique."
   }
   assert {
-    condition     = jsondecode(jsondecode(restapi_object.workspace.data).data.ports) == [443, 80]
+    condition     = local.policy.rules[1].http.ports.numbers == [80] && local.policy.rules[1].http.hostnames == local.custom_hosts
     error_message = "Custom must use the chosen ports."
   }
   assert {
@@ -146,7 +127,7 @@ run "custom_rejects_bad_hosts" {
   }
   override_data {
     target = data.coder_parameter.custom_hosts
-    values = { value = "[\"10.0.0.1\", \"*.com\", \"api.svc\", \"metadata.internal\", \"kubernetes.default\", \"coder-bridge.coder-bridge\", \"ok.example.com\"]" }
+    values = { value = "[\"10.0.0.1\", \"*.com\", \"api.svc\", \"metadata.internal\", \"kubernetes.default\", \"my-service.my-cluster\", \"ok.example.com\"]" }
   }
   override_data {
     target = data.coder_parameter.custom_ports
@@ -154,7 +135,7 @@ run "custom_rejects_bad_hosts" {
   }
 
   assert {
-    condition     = local.custom_bad == ["10.0.0.1", "*.com", "api.svc", "metadata.internal", "kubernetes.default", "coder-bridge.coder-bridge"]
+    condition     = local.custom_bad == ["10.0.0.1", "*.com", "api.svc", "metadata.internal", "kubernetes.default", "my-service.my-cluster"]
     error_message = "Custom must reject IP addresses, top-level wildcards, and cluster names."
   }
 
@@ -186,6 +167,7 @@ run "custom_needs_a_port" {
 }
 
 run "presets_have_prebuilds" {
+  variables { prebuild_instances = 1 }
   command = plan
 
   assert {
@@ -194,7 +176,7 @@ run "presets_have_prebuilds" {
   }
   assert {
     condition     = one(data.coder_workspace_preset.profile["isolated"].prebuilds).instances == 1
-    error_message = "Presets must default to one prebuild."
+    error_message = "Presets must honor the requested prebuild count."
   }
 }
 
@@ -221,12 +203,12 @@ run "rejects_fractional_prebuilds" {
   expect_failures = [var.prebuild_instances]
 }
 
-run "rejects_empty_namespace" {
+run "rejects_empty_atespace" {
   command = plan
 
   variables {
-    namespace = " "
+    atespace = " "
   }
 
-  expect_failures = [var.namespace]
+  expect_failures = [var.atespace]
 }
