@@ -44,7 +44,7 @@ locals {
     "custom" = {
       display_name = "Custom"
       description  = "Coder and the host names and ports that you type below."
-      icon         = "/emojis/270f.png"
+      icon         = "/emojis/270f-fe0f.png"
       hosts        = []
       custom       = true
     }
@@ -107,7 +107,7 @@ data "coder_parameter" "custom_hosts" {
   count        = local.custom ? 1 : 0
   name         = "custom_hosts"
   display_name = "Custom: host names"
-  description  = "Starts with GitHub and npm. Remove what you do not need, or type a host name such as api.example.com or *.example.com and select it from the suggestions."
+  description  = "GitHub and npm are included by default. Remove any hosts you don't need. To add a host, type a name such as api.example.com or *.example.com, then press comma."
   type         = "list(string)"
   form_type    = "tag-select"
   default      = jsonencode(["github.com", "api.github.com", "registry.npmjs.org"])
