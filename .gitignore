@@ -152,3 +152,7 @@ gha-creds-*.json
 
 # Local git worktrees
 .worktrees/
+
+# Python bytecode caches
+__pycache__/
+*.pyc
