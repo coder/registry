@@ -105,6 +105,59 @@ run "metro_options" {
   }
 }
 
+run "simulator_buttons" {
+  command = plan
+
+  variables {
+    agent_id   = "test-agent"
+    workdir    = "/home/coder/app"
+    simulators = ["ios", "android"]
+  }
+
+  assert {
+    condition     = coder_app.simulator["ios"].url == "http://127.0.0.1:19080/?platform=ios" && coder_app.simulator["android"].url == "http://127.0.0.1:19080/?platform=android"
+    error_message = "each simulator app should open the launcher for its platform"
+  }
+
+  assert {
+    condition     = coder_app.simulator["ios"].share == "owner" && coder_app.simulator["android"].share == "owner"
+    error_message = "the simulator preview controls the device, so its apps must stay private"
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "ARG_SIMULATORS='ios android'") && strcontains(local.start_script, "ARG_START_METRO='false'")
+    error_message = "the start script should start the launcher without Metro"
+  }
+
+  assert {
+    condition     = !strcontains(local.install_script, "ARG_LAUNCHER_SCRIPT=''")
+    error_message = "the launcher should be installed when simulators are set"
+  }
+}
+
+run "simulators_require_workdir" {
+  command = plan
+
+  variables {
+    agent_id   = "test-agent"
+    simulators = ["ios"]
+  }
+
+  expect_failures = [coder_app.simulator]
+}
+
+run "rejects_unknown_simulator" {
+  command = plan
+
+  variables {
+    agent_id   = "test-agent"
+    workdir    = "/home/coder/app"
+    simulators = ["windows"]
+  }
+
+  expect_failures = [var.simulators]
+}
+
 run "expo_token_stays_out_of_scripts" {
   command = plan
 

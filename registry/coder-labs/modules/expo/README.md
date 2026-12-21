@@ -113,6 +113,33 @@ module "expo" {
 
 You can also leave `expo_token` empty and store the token as a [user secret](https://coder.com/docs/workspaces/user-secrets) with the `EXPO_TOKEN` environment variable.
 
+### Simulator buttons
+
+Set `simulators` to add **iOS Simulator** and **Android Simulator** buttons to the workspace page:
+
+```tf
+module "expo" {
+  source      = "registry.coder.com/coder-labs/expo/coder"
+  version     = "0.1.0"
+  agent_id    = coder_agent.main.id
+  workdir     = "/home/coder/app"
+  share       = "public"
+  start_metro = true
+  expo_token  = var.expo_token
+  simulators  = ["ios", "android"]
+}
+```
+
+A button starts an Expo Simulators session, opens the project in Expo Go, and shows the live device in the page.
+Opening the button again returns to the running session.
+The page has **Stop**, **Restart**, and **Open in new tab** controls, and a session stops by itself after `simulator_max_idle_minutes` (10) without activity or `simulator_max_duration_minutes` (30).
+
+Before it starts a session, the page checks that Metro is running and that devices can reach it without signing in to Coder, and explains what to change when they can't.
+The project in `workdir` must be linked to an EAS project. Run `eas init` once to add `extra.eas.projectId` to the app config.
+The buttons are always private to the workspace owner, because the embedded preview controls the device.
+
+### From the command line
+
 For a project without custom native code, open it in Expo Go on a cloud iOS Simulator:
 
 ```sh

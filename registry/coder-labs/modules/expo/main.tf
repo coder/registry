@@ -90,6 +90,40 @@ variable "start_metro" {
   default     = false
 }
 
+variable "simulators" {
+  type        = list(string)
+  description = "Platforms that get a dashboard button which opens an Expo Simulators cloud device with the app loaded in Expo Go: 'ios', 'android', or both. Requires an EAS plan with Expo Simulators, an Expo token, a project linked to EAS, and a Metro URL that devices can reach (share = 'public' or metro_connection = 'tunnel')."
+  default     = []
+
+  validation {
+    condition     = alltrue([for p in var.simulators : contains(["ios", "android"], p)])
+    error_message = "simulators entries must be 'ios' or 'android'."
+  }
+}
+
+variable "simulator_port" {
+  type        = number
+  description = "Port of the local launcher that serves the simulator apps."
+  default     = 19080
+
+  validation {
+    condition     = var.simulator_port >= 1 && var.simulator_port <= 65535
+    error_message = "simulator_port must be between 1 and 65535."
+  }
+}
+
+variable "simulator_max_duration_minutes" {
+  type        = number
+  description = "Stop a simulator session after this many minutes. Capped by the EAS plan's maximum session length."
+  default     = 30
+}
+
+variable "simulator_max_idle_minutes" {
+  type        = number
+  description = "Stop a simulator session after this many minutes without activity."
+  default     = 10
+}
+
 variable "agent_skills" {
   type        = list(string)
   description = "Skills from https://github.com/expo/skills to install for AI agents in the workspace (Coder Agents, Claude Code, Codex and other agents that read ~/.agents/skills). Set to [] to skip."
@@ -153,11 +187,23 @@ locals {
     ARG_SKILLS_ARCHIVE  = base64encode(var.agent_skills_archive_url)
     ARG_NPM_REGISTRY    = base64encode(var.npm_registry)
     ARG_HELPER_SCRIPT   = base64encode(local.helper_script)
+    ARG_LAUNCHER_SCRIPT = length(var.simulators) > 0 ? filebase64("${path.module}/scripts/simulator-launcher.js") : ""
   })
 
   start_script = templatefile("${path.module}/scripts/start.sh.tftpl", {
-    ARG_WORKDIR = local.workdir != "" ? base64encode(local.workdir) : ""
+    ARG_WORKDIR                = local.workdir != "" ? base64encode(local.workdir) : ""
+    ARG_START_METRO            = tostring(var.start_metro)
+    ARG_SIMULATORS             = join(" ", local.simulators)
+    ARG_SIMULATOR_PORT         = tostring(var.simulator_port)
+    ARG_SIMULATOR_MAX_DURATION = tostring(var.simulator_max_duration_minutes)
+    ARG_SIMULATOR_MAX_IDLE     = tostring(var.simulator_max_idle_minutes)
   })
+
+  simulators = distinct(var.simulators)
+  simulator_apps = {
+    ios     = { name = "iOS Simulator", icon = "/icon/apple.svg" }
+    android = { name = "Android Simulator", icon = "https://cdn.simpleicons.org/android/3DDC84" }
+  }
 }
 
 resource "coder_env" "expo_token" {
@@ -203,6 +249,30 @@ resource "coder_app" "connect" {
   group        = var.group
 }
 
+# Each button opens the launcher page, which starts an Expo Simulators session
+# and embeds its live preview. The preview controls the device, so only the
+# workspace owner can open these apps.
+resource "coder_app" "simulator" {
+  for_each = toset(local.simulators)
+
+  agent_id     = var.agent_id
+  slug         = "${each.key}-simulator"
+  display_name = local.simulator_apps[each.key].name
+  icon         = local.simulator_apps[each.key].icon
+  url          = "http://127.0.0.1:${var.simulator_port}/?platform=${each.key}"
+  subdomain    = true
+  share        = "owner"
+  order        = var.order
+  group        = var.group
+
+  lifecycle {
+    precondition {
+      condition     = local.workdir != ""
+      error_message = "simulators requires workdir, the Expo project the simulators load."
+    }
+  }
+}
+
 module "coder_utils" {
   source  = "registry.coder.com/coder/coder-utils/coder"
   version = "0.0.3"
@@ -214,7 +284,7 @@ module "coder_utils" {
   pre_install_script  = var.pre_install_script
   install_script      = local.install_script
   post_install_script = var.post_install_script
-  start_script        = var.start_metro ? local.start_script : null
+  start_script        = var.start_metro || length(local.simulators) > 0 ? local.start_script : null
 }
 
 output "scripts" {

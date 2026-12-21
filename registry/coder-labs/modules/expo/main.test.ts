@@ -373,6 +373,87 @@ echo "args=$*" > /tmp/npx-call
     expect(shown.stdout).toContain("iOS Bundled");
   });
 
+  test("simulator-launcher-starts-a-session-for-a-reachable-metro", async () => {
+    const { id, scripts } = await setup({
+      simulators: '["ios"]',
+      metro_connection: "local",
+    });
+    await install(id, scripts);
+    await execContainer(id, [
+      "bash",
+      "-c",
+      `mkdir -p ${projectDir} && echo '{}' > ${projectDir}/package.json`,
+    ]);
+    // eas stub, in place of the one install put under npm-global: records
+    // calls and returns a started session.
+    await writeExecutable({
+      containerId: id,
+      filePath: `${home}/.coder-modules/coder-labs/expo/npm-global/bin/eas`,
+      content: `#!/usr/bin/env bash
+echo "$*" >> /tmp/eas-calls
+if [ "$1" = "simulator:start" ]; then
+  echo '{"id":"sess-1","deviceRunSessionUrl":"https://expo.dev/s/sess-1","remoteConfig":{"previewApiUrl":"https://preview.example.com/?token=t"}}'
+fi
+`,
+    });
+    await writeExecutable({
+      containerId: id,
+      filePath: "/tmp/start.sh",
+      content: scripts["Expo: Start Script"],
+    });
+    expect((await run(id, "/tmp/start.sh")).exitCode).toBe(0);
+
+    const origin = "https://ios-simulator--main--ws--alice.apps.example.com";
+    // curl is stubbed in these containers, so requests go through Node.
+    const request = (path: string, init: RequestInit = {}) =>
+      run(
+        id,
+        `node -e 'fetch("http://127.0.0.1:19080" + process.argv[1], JSON.parse(process.argv[2])).then(async (r) => { console.log(await r.text()); process.exit(r.ok ? 0 : 1); }, () => process.exit(2))' '${path}' '${JSON.stringify(init)}'`,
+      );
+    const post = (action: string, contentType = "application/json") =>
+      request(`/api/${action}?platform=ios`, {
+        method: "POST",
+        headers: { "content-type": contentType },
+        body: JSON.stringify({ origin }),
+      });
+    const waitForSession = async (status: string) => {
+      for (let i = 0; i < 50; i++) {
+        const resp = await request("/api/session?platform=ios");
+        if (resp.exitCode === 0 && resp.stdout.includes(`"${status}"`)) {
+          return JSON.parse(resp.stdout);
+        }
+        await Bun.sleep(200);
+      }
+      throw new Error(`session never reached ${status}`);
+    };
+    for (let i = 0; i < 50; i++) {
+      if ((await request("/healthz")).exitCode === 0) break;
+      await Bun.sleep(200);
+    }
+
+    // Requests that a cross-site form could send are refused.
+    expect((await post("start", "text/plain")).stdout).toContain(
+      "expected application/json",
+    );
+
+    // Without Metro, the page explains instead of spending simulator minutes.
+    await post("start");
+    const failed = await waitForSession("error");
+    expect(failed.error).toContain("Metro is not running");
+
+    await startFakeMetro(id, "http://127.0.0.1:8081");
+    await post("start");
+    const ready = await waitForSession("ready");
+    expect(ready.previewUrl).toBe("https://preview.example.com/?token=t");
+    const calls = await readFileContainer(id, "/tmp/eas-calls");
+    expect(calls).toContain(
+      `simulator:start --platform ios --expo-go --open-url exp://127.0.0.1:8081 --frame-ancestor ${origin}`,
+    );
+    expect(calls).toContain(
+      "--max-duration-minutes 30 --max-idle-time-minutes 10",
+    );
+  });
+
   test("start-script-waits-for-dependencies", async () => {
     const { id, scripts } = await setup({ start_metro: "true" });
     await install(id, scripts);

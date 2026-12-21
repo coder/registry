@@ -13,6 +13,7 @@ ARG_AGENT_SKILLS='${ARG_AGENT_SKILLS}'
 ARG_SKILLS_ARCHIVE=$(echo -n '${ARG_SKILLS_ARCHIVE}' | base64 -d)
 ARG_NPM_REGISTRY=$(echo -n '${ARG_NPM_REGISTRY}' | base64 -d)
 ARG_HELPER_SCRIPT='${ARG_HELPER_SCRIPT}'
+ARG_LAUNCHER_SCRIPT='${ARG_LAUNCHER_SCRIPT}'
 
 MODULE_DIR="$HOME/.coder-modules/coder-labs/expo"
 BIN_DIR="$${MODULE_DIR}/bin"
@@ -42,6 +43,10 @@ install_helper() {
   chmod +x "$${BIN_DIR}/coder-expo"
   echo "Installed $${BIN_DIR}/coder-expo"
   link_into_script_bin "$${BIN_DIR}/coder-expo" coder-expo
+  if [ -n "$${ARG_LAUNCHER_SCRIPT}" ]; then
+    echo -n "$${ARG_LAUNCHER_SCRIPT}" | base64 -d > "$${MODULE_DIR}/simulator-launcher.js"
+    echo "Installed $${MODULE_DIR}/simulator-launcher.js"
+  fi
 }
 
 install_eas_cli() {
