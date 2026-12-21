@@ -8,8 +8,9 @@ variable "windows_image" {
   default     = "windows-server-2022"
 }
 
-# Each workspace gets its own Administrator password. The windows-rdp module
-# sets it on each start and replaces the public password of the golden image.
+# Each workspace gets its own Administrator password. bootstrap.ps1 reads it
+# from the seed ISO and sets it at boot, and the windows-rdp module sets it
+# again when the agent starts.
 resource "random_password" "windows_admin" {
   count   = local.is_windows ? 1 : 0
   length  = 20
@@ -29,9 +30,11 @@ module "windows_rdp" {
 }
 
 # The windows-rdp gateway on port 7171 has no login and serves the
-# Administrator password, and RDP listens on 3389. Block both from the network.
-# Windows Firewall does not filter loopback, and Web RDP and port forwarding
-# reach both ports through localhost. The rule persists across reboots.
+# Administrator password, RDP listens on 3389, and WinRM on 5985 and 5986.
+# Block them from the network. Windows Firewall does not filter loopback, and
+# Web RDP and port forwarding reach the ports through localhost. The rule
+# persists across reboots. Images built from the current windows/ directory add
+# the same rule at boot; this script also covers older images.
 resource "coder_script" "windows_firewall" {
   count        = data.coder_workspace.me.start_count == 1 && local.is_windows ? 1 : 0
   agent_id     = coder_agent.main[0].id
@@ -41,7 +44,7 @@ resource "coder_script" "windows_firewall" {
   script       = <<-EOT
     $name = 'Coder: block remote RDP and gateway'
     Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-    New-NetFirewallRule -DisplayName $name -Direction Inbound -Action Block -Protocol TCP -LocalPort 3389,7171 | Out-Null
+    New-NetFirewallRule -DisplayName $name -Direction Inbound -Action Block -Protocol TCP -LocalPort 3389,7171,5985,5986 | Out-Null
   EOT
 }
 
@@ -92,13 +95,14 @@ resource "null_resource" "windows_seed" {
       VOLUME            = local.seed_volume
       CODER_AGENT_URL   = data.coder_workspace.me.access_url
       CODER_AGENT_TOKEN = local.agent_token
+      ADMIN_PASSWORD    = random_password.windows_admin[0].result
     }
     command = <<-EOT
       set -e
       tmp=$(mktemp -d)
       trap 'rm -rf "$tmp"' EXIT
       mkdir "$tmp/seed"
-      printf 'CODER_AGENT_URL=%s\nCODER_AGENT_TOKEN=%s\n' "$CODER_AGENT_URL" "$CODER_AGENT_TOKEN" > "$tmp/seed/init.env"
+      printf 'CODER_AGENT_URL=%s\nCODER_AGENT_TOKEN=%s\nADMIN_PASSWORD=%s\n' "$CODER_AGENT_URL" "$CODER_AGENT_TOKEN" "$ADMIN_PASSWORD" > "$tmp/seed/init.env"
       genisoimage -quiet -V CODER_INIT -J -R -o "$tmp/seed.iso" "$tmp/seed"
       incus config device remove "$INSTANCE" coder-init 2>/dev/null || true
       incus storage volume delete "$POOL" "$VOLUME" 2>/dev/null || true

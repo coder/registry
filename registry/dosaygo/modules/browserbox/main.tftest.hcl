@@ -8,8 +8,8 @@ run "defaults" {
   }
 
   assert {
-    condition     = var.image == "ghcr.io/browserbox/browserbox:21.1.6@sha256:6babe0e86d03500a9cb5d8987489c84897c035c4119817502bd2fa0b6b5517c8"
-    error_message = "Default image must pin BrowserBox 21.1.6 by OCI digest."
+    condition     = var.image == "ghcr.io/browserbox/browserbox:21.1.9@sha256:8289b0fd747e4108b55c324d6d6c0d35a1743a83926688e4f2040ad7a11dac92"
+    error_message = "Default image must pin BrowserBox 21.1.9 by OCI digest."
   }
 
   assert {
@@ -288,4 +288,52 @@ run "empty_icon_rejected" {
   }
 
   expect_failures = [var.icon]
+}
+
+run "login_at_root_puts_token_in_app_url" {
+  command = plan
+
+  variables {
+    agent_id         = "agent-1"
+    accept_agreement = true
+    license_key_file = "/run/secrets/browserbox-license.key"
+    login_token      = "0123456789abcdef0123456789abcdef"
+  }
+
+  assert {
+    condition     = coder_app.browserbox[0].url == "http://localhost:8080/?token=0123456789abcdef0123456789abcdef"
+    error_message = "With login_token set, the app URL must be /?token=<login_token> by default."
+  }
+}
+
+run "login_at_root_off_keeps_plain_app_url" {
+  command = plan
+
+  variables {
+    agent_id         = "agent-1"
+    accept_agreement = true
+    license_key_file = "/run/secrets/browserbox-license.key"
+    login_token      = "0123456789abcdef0123456789abcdef"
+    login_at_root    = false
+  }
+
+  assert {
+    condition     = coder_app.browserbox[0].url == "http://localhost:8080"
+    error_message = "login_at_root = false must keep the plain app URL."
+  }
+}
+
+run "no_login_token_keeps_plain_app_url" {
+  command = plan
+
+  variables {
+    agent_id         = "agent-1"
+    accept_agreement = true
+    license_key_file = "/run/secrets/browserbox-license.key"
+  }
+
+  assert {
+    condition     = coder_app.browserbox[0].url == "http://localhost:8080"
+    error_message = "Without login_token the app URL must stay plain."
+  }
 }

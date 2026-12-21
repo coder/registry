@@ -17,7 +17,7 @@ variable "agent_id" {
 variable "image" {
   description = "Pinned BrowserBox OCI container image reference."
   type        = string
-  default     = "ghcr.io/browserbox/browserbox:21.1.6@sha256:6babe0e86d03500a9cb5d8987489c84897c035c4119817502bd2fa0b6b5517c8"
+  default     = "ghcr.io/browserbox/browserbox:21.1.9@sha256:8289b0fd747e4108b55c324d6d6c0d35a1743a83926688e4f2040ad7a11dac92"
 
   validation {
     condition     = can(regex("^[^\\s'\"]+$", var.image))
@@ -151,6 +151,12 @@ variable "login_token" {
   sensitive = true
 }
 
+variable "login_at_root" {
+  description = "When login_token is set, put it in the app URL as /?token=<token> so the button logs in with no manual step. Needs a BrowserBox image that logs in at / (21.1.8 or later; the default is 21.1.9). Has no effect without login_token. Set to false for an older image."
+  type        = bool
+  default     = true
+}
+
 variable "container_name" {
   description = "Name assigned to the BrowserBox Docker container."
   type        = string
@@ -255,6 +261,7 @@ variable "group" {
 
 locals {
   icon             = var.icon
+  app_url          = var.login_at_root && nonsensitive(var.login_token != "") ? "http://localhost:${var.port}/?token=${var.login_token}" : "http://localhost:${var.port}"
   module_directory = "$HOME/.coder-modules/dosaygo/browserbox"
 
   install_script = templatefile("${path.module}/scripts/install.sh.tftpl", {
@@ -334,7 +341,7 @@ resource "coder_app" "browserbox" {
   agent_id     = var.agent_id
   slug         = var.slug
   display_name = var.display_name
-  url          = "http://localhost:${var.port}"
+  url          = local.app_url
   icon         = local.icon
   subdomain    = var.subdomain
   share        = var.share

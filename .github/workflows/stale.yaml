@@ -63,7 +63,8 @@ jobs:
           ON_HOLD_LABEL: "on-hold"
           # PRs become stale quickly due to merge conflicts, and we want to
           # minimize WIP. The clock starts once a reviewer is waiting on the
-          # author, or at the last author activity for maintainer PRs.
+          # author, or at the last author activity for drafts and maintainer
+          # PRs.
           DAYS_BEFORE_STALE: "7"
           DAYS_BEFORE_CLOSE: "3"
           # Cap label, comment, and close actions per run to stay within the

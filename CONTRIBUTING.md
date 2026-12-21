@@ -400,7 +400,7 @@ Open every PR as a draft. Each template lists a short local loop: score the modu
 
 ### Running the Scorecard
 
-Every module PR (new module or module update) needs a [scorecard](.github/scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling, restricted-environment readiness and tests.
+Every module PR (new module or module update) needs a [scorecard](.agents/skills/module-scorecard/SCORECARD.md) run. The scorecard grades a module's docs, inputs, credential handling, restricted-environment readiness and tests.
 
 Score the module against the rubric yourself, or ask your coding agent to run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill on it with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps you can, score it again, and paste the result into the PR's "Scorecard results" section: the score, what you fixed, and what is left.
 
@@ -410,12 +410,12 @@ The exact score matters less than the loop: what you found, what you fixed, and 
 
 A bot labels every open, ready PR with whose turn it is:
 
-- `waiting-for-maintainer`: the PR is new, the author replied or pushed, or it is approved and not merged.
+- `waiting-for-maintainer`: the PR is new, the author replied, pushed, or marked it ready for review, or it is approved and not merged.
 - `waiting-for-author`: a maintainer left feedback and is waiting on the author.
 
-If a PR waits on its author for 7 days, it gets the `stale` label. PRs from maintainers, including drafts, also get `stale` after 7 days without activity from the author. A stale PR closes 3 days later. Push or reply to remove `stale`, or reopen a closed PR.
+If a PR waits on its author for 7 days, it gets the `stale` label. Drafts and PRs from maintainers also get `stale` after 7 days without activity from the author. A stale PR closes 3 days later. Push, reply, or move the PR between draft and ready for review to remove `stale`, or reopen a closed PR.
 
-Draft PRs get no turn label, and drafts from contributors never close. Maintainers can add `on-hold` to pause a PR.
+Draft PRs get no turn label. Maintainers can add `on-hold` to pause a PR.
 
 ---
 

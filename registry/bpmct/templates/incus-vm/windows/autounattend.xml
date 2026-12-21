@@ -85,7 +85,7 @@
         <SkipMachineOOBE>true</SkipMachineOOBE>
         <SkipUserOOBE>true</SkipUserOOBE>
       </OOBE>
-      <!-- This build password is public. The template sets a random Administrator password for each workspace on each start. -->
+      <!-- This build password is public. setup.cmd replaces it with a random password at the end of the build, and each workspace sets its own password at boot. -->
       <UserAccounts>
         <AdministratorPassword>
           <Value>coderRDP!</Value>

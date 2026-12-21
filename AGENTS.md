@@ -135,7 +135,7 @@ variable "api_key" {
 
 ## Scorecard
 
-Before a module PR is ready for review, score every module it adds or changes against `.github/scorecard/SCORECARD.md`. The contributor can score it by hand, or an agent can run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps in scope, score it again, and put the result in the PR's "Scorecard results" section. The run and its fixes matter more than the exact score.
+Before a module PR is ready for review, score every module it adds or changes against `.agents/skills/module-scorecard/SCORECARD.md`. The contributor can score it by hand, or an agent can run the [`module-scorecard`](.agents/skills/module-scorecard/SKILL.md) skill with a model at least as capable as Claude Haiku 5.5. Either way, fix the gaps in scope, score it again, and put the result in the PR's "Scorecard results" section. The run and its fixes matter more than the exact score.
 
 ## PR Review Checklist
 

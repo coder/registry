@@ -2,9 +2,10 @@
 // on their author for too long.
 //
 // A PR is waiting on its author when the latest comment or review from someone
-// other than the author is newer than the author's latest comment, review, or
-// push. Only feedback from users with triage access or higher counts, so
-// drive-by comments cannot start the clock. Bots, automation accounts such as
+// other than the author is newer than the author's latest comment, review,
+// push, or move between draft and ready for review. Only feedback from users
+// with triage access or higher counts, so drive-by comments cannot start the
+// clock. Bots, automation accounts such as
 // coder-workflows, and slash commands such as
 // /scorecard are ignored, and an approval does not count as waiting on the
 // author.
@@ -13,18 +14,19 @@
 //
 // - on-hold: set by a person. The bot removes the other labels and leaves the
 //   PR alone until on-hold is removed.
-// - Draft PRs get no turn label. Drafts from non-maintainers are never staled
-//   or closed.
+// - Draft PRs get no turn label.
 // - waiting-for-author: a reviewer is waiting on the author.
 // - waiting-for-maintainer: everything else, such as a new PR, a PR where the
 //   author replied or pushed, or an approved PR that is not merged.
 //
 // - Waiting on the author for DAYS_BEFORE_STALE days: also add stale.
-// - PRs from authors with triage access or higher, including drafts, also get
-//   stale after DAYS_BEFORE_STALE days without author activity, even when
-//   waiting on a maintainer, since maintainers can move their own PRs forward.
+// - Drafts, and PRs from authors with triage access or higher, also get stale
+//   after DAYS_BEFORE_STALE days without author activity, even when waiting
+//   on a maintainer: only the author can move a draft forward, and
+//   maintainers can move their own PRs forward.
 // - Still stale DAYS_BEFORE_CLOSE days after that: comment and close.
-// - The author comments, reviews, or pushes: remove stale.
+// - The author comments, reviews, pushes, or moves the PR between draft and
+//   ready for review: remove stale.
 //
 // Bot PRs are skipped. Set PR_NUMBER to check one PR, or PR_HEAD_SHA to check
 // the open PR whose head is that commit, or leave both empty to
@@ -120,7 +122,11 @@ async function getActivity({
           record(comment.user, comment.created_at);
         }
         break;
+      // Force pushes and moves between draft and ready for review count only
+      // when the author does them.
       case "head_ref_force_pushed":
+      case "convert_to_draft":
+      case "ready_for_review":
         if (event.actor?.login === author) {
           record(event.actor, event.created_at);
         }
@@ -307,9 +313,9 @@ module.exports = async ({ github, context, core }) => {
     const wanted = new Set();
     let close = false;
 
-    // Maintainers can move their own PRs forward, so their PRs, including
-    // drafts, go stale when the author has been inactive, whoever's turn it
-    // is.
+    // Maintainers can move their own PRs forward, and only the author can move
+    // a draft forward, so these go stale when the author has been inactive,
+    // whoever's turn it is.
     const byMaintainer =
       !current.has(names.onHold) &&
       (await canTriage({
@@ -320,8 +326,8 @@ module.exports = async ({ github, context, core }) => {
         cache: permissionCache,
       }));
 
-    if (current.has(names.onHold) || (pr.draft && !byMaintainer)) {
-      // Paused or not ready for review: no turn label and no stale clock.
+    if (current.has(names.onHold)) {
+      // Paused: no turn label and no stale clock.
     } else {
       const activity = await getActivity({
         github,
@@ -342,11 +348,11 @@ module.exports = async ({ github, context, core }) => {
       }
 
       // The stale clock starts when a reviewer starts waiting on the author,
-      // or at the author's last activity for maintainer PRs.
+      // or at the author's last activity for drafts and maintainer PRs.
       let staleSince = 0;
       if (waitingOnAuthor) {
         staleSince = activity.lastOtherAt;
-      } else if (byMaintainer) {
+      } else if (byMaintainer || pr.draft) {
         staleSince = Math.max(activity.lastAuthorAt, toTime(pr.created_at));
       }
 
