@@ -116,12 +116,33 @@ variable "simulator_max_duration_minutes" {
   type        = number
   description = "Stop a simulator session after this many minutes. Capped by the EAS plan's maximum session length."
   default     = 30
+
+  validation {
+    condition     = var.simulator_max_duration_minutes >= 1
+    error_message = "simulator_max_duration_minutes must be at least 1."
+  }
 }
 
 variable "simulator_max_idle_minutes" {
   type        = number
-  description = "Stop a simulator session after this many minutes without activity."
+  description = "Stop a simulator session after this many minutes without activity, as Expo Simulators measures it."
   default     = 10
+
+  validation {
+    condition     = var.simulator_max_idle_minutes >= 1
+    error_message = "simulator_max_idle_minutes must be at least 1."
+  }
+}
+
+variable "simulator_unviewed_timeout_minutes" {
+  type        = number
+  description = "Stop a simulator session after no simulator page has been open for this many minutes, for example after its tab was closed. Set to 0 to keep sessions running until their idle or duration limit."
+  default     = 2
+
+  validation {
+    condition     = var.simulator_unviewed_timeout_minutes == 0 || var.simulator_unviewed_timeout_minutes >= 2
+    error_message = "simulator_unviewed_timeout_minutes must be 0 or at least 2, because browsers slow the page's checks in background tabs to once a minute."
+  }
 }
 
 variable "agent_skills" {
@@ -197,6 +218,12 @@ locals {
     ARG_SIMULATOR_PORT         = tostring(var.simulator_port)
     ARG_SIMULATOR_MAX_DURATION = tostring(var.simulator_max_duration_minutes)
     ARG_SIMULATOR_MAX_IDLE     = tostring(var.simulator_max_idle_minutes)
+    ARG_SIMULATOR_UNVIEWED     = tostring(var.simulator_unviewed_timeout_minutes)
+  })
+
+  stop_script = templatefile("${path.module}/scripts/stop.sh.tftpl", {
+    ARG_WORKDIR    = local.workdir != "" ? base64encode(local.workdir) : ""
+    ARG_SIMULATORS = join(" ", local.simulators)
   })
 
   simulators = distinct(var.simulators)
@@ -285,6 +312,21 @@ module "coder_utils" {
   install_script      = local.install_script
   post_install_script = var.post_install_script
   start_script        = var.start_metro || length(local.simulators) > 0 ? local.start_script : null
+}
+
+# Simulator sessions bill until they stop, so end them with the workspace.
+# Stop scripts only run when the template gives the workspace a grace period
+# to shut down, such as destroy_grace_seconds on a docker_container.
+resource "coder_script" "stop_simulators" {
+  count = length(local.simulators) > 0 ? 1 : 0
+
+  agent_id           = var.agent_id
+  display_name       = "Expo: Stop Simulators"
+  icon               = var.icon
+  run_on_stop        = true
+  start_blocks_login = false
+  timeout            = 60
+  script             = local.stop_script
 }
 
 output "scripts" {

@@ -1,6 +1,12 @@
 // Serves the coder-labs/expo module's simulator apps. Opening an app starts an
 // Expo Simulators session that loads the project in Expo Go, then embeds the
 // session's live preview in the page. A running session is reused.
+//
+// Sessions cost simulator minutes, so the launcher stops a session when no page
+// has shown it for UNVIEWED_TIMEOUT_MINUTES, and stops sessions of this
+// workspace it no longer tracks when it starts. `node simulator-launcher.js
+// stop-all` stops every session of this workspace and exits; the module runs
+// it when the workspace stops.
 "use strict";
 
 const fs = require("node:fs");
@@ -15,6 +21,12 @@ const config = {
   platforms: (process.env.PLATFORMS || "").split(/\s+/).filter(Boolean),
   maxDurationMinutes: process.env.MAX_DURATION_MINUTES || "",
   maxIdleMinutes: process.env.MAX_IDLE_MINUTES || "",
+  unviewedTimeoutMs: Number(process.env.UNVIEWED_TIMEOUT_MINUTES || 0) * 60000,
+  // Marks this workspace's sessions so they can be found after the launcher
+  // loses its state.
+  workspaceTag: process.env.CODER_WORKSPACE_ID
+    ? `coder-workspace-${process.env.CODER_WORKSPACE_ID}`
+    : "",
 };
 const helper = path.join(config.moduleDir, "bin", "coder-expo");
 const stateDir = path.join(config.moduleDir, "simulators");
@@ -75,24 +87,41 @@ const saveState = (platform, session) => {
 const clearState = (platform) =>
   fs.rmSync(statePath(platform), { force: true });
 
+// Lists sessions that have not ended, or returns null when EAS cannot be asked.
+const listActive = async (filters) => {
+  const args = ["simulator:list", "--json", "--limit", "50", ...filters];
+  for (const status of activeStatuses) args.push("--status", status);
+  const result = await run("eas", args);
+  if (!result.ok) return null;
+  try {
+    return JSON.parse(result.stdout).sessions;
+  } catch {
+    return null;
+  }
+};
+
 // Asks EAS whether the session is still running. It may have reached its idle
 // or duration limit, or been stopped elsewhere.
 const isRunning = async (platform, id) => {
-  const args = [
-    "simulator:list",
-    "--json",
-    "--platform",
-    platform,
-    "--limit",
-    "50",
-  ];
-  for (const status of activeStatuses) args.push("--status", status);
-  const result = await run("eas", args);
-  if (!result.ok) return true; // Keep the session when EAS cannot be asked.
-  try {
-    return JSON.parse(result.stdout).sessions.some((s) => s.id === id);
-  } catch {
-    return true;
+  const active = await listActive(["--platform", platform]);
+  return active ? active.some((s) => s.id === id) : true;
+};
+
+const stopSession = (id) =>
+  run("eas", ["simulator:stop", "--id", id, "--non-interactive"]);
+
+// Stops sessions tagged with this workspace that no state file tracks, such as
+// sessions whose state was lost with the workspace's home directory.
+const stopUntracked = async () => {
+  if (!config.workspaceTag) return;
+  const tracked = new Set(
+    config.platforms.map((p) => loadState(p).id).filter(Boolean),
+  );
+  const active = await listActive(["--tag", config.workspaceTag]);
+  for (const session of active || []) {
+    if (tracked.has(session.id)) continue;
+    log(`stopping untracked session ${session.id}`);
+    await stopSession(session.id);
   }
 };
 
@@ -145,6 +174,7 @@ const start = async (platform, origin) => {
     `Coder ${process.env.CODER_WORKSPACE_NAME || "workspace"} ${platform}`,
     "--tag",
     "coder",
+    ...(config.workspaceTag ? ["--tag", config.workspaceTag] : []),
     "--json",
     "--non-interactive",
   ];
@@ -197,19 +227,34 @@ const current = async (platform) => {
   return sessions[platform];
 };
 
-const stop = async (platform) => {
+const stop = async (platform, reason = {}) => {
   const session = await current(platform);
   if (session.id) {
     log(`${platform}: stopping session ${session.id}`);
-    await run("eas", [
-      "simulator:stop",
-      "--id",
-      session.id,
-      "--non-interactive",
-    ]);
+    await stopSession(session.id);
   }
   clearState(platform);
-  sessions[platform] = { status: "idle", stopped: true };
+  sessions[platform] = { status: "idle", stopped: true, ...reason };
+};
+
+// The page asks for the session every 30s or less while it is open, so a
+// session nobody asked about for the timeout has no page showing it.
+const launchedAt = Date.now();
+const viewedAt = {};
+const stopUnviewed = async () => {
+  for (const platform of config.platforms) {
+    sessions[platform] ??= loadState(platform);
+    const unviewedFor = Date.now() - (viewedAt[platform] ?? launchedAt);
+    if (
+      sessions[platform].status === "ready" &&
+      unviewedFor > config.unviewedTimeoutMs
+    ) {
+      log(
+        `${platform}: no page has shown the session for ${Math.round(unviewedFor / 1000)}s`,
+      );
+      await stop(platform, { unviewed: true });
+    }
+  }
 };
 
 const readJSON = (req) =>
@@ -243,6 +288,7 @@ const publicView = (session) => {
     details,
     ended,
     stopped,
+    unviewed,
   } = session;
   return {
     status,
@@ -253,6 +299,7 @@ const publicView = (session) => {
     details,
     ended,
     stopped,
+    unviewed,
   };
 };
 
@@ -260,6 +307,7 @@ const handleAPI = async (req, res, url) => {
   const platform = url.searchParams.get("platform");
   if (!config.platforms.includes(platform))
     return sendJSON(res, 404, { error: "unknown platform" });
+  viewedAt[platform] = Date.now();
 
   if (req.method === "GET" && url.pathname === "/api/session") {
     return sendJSON(res, 200, publicView(await current(platform)));
@@ -378,7 +426,11 @@ const page = (platform) => `<!doctype html>
       message("<p>" + escape(session.error) + "</p>" + (session.details ? "<pre>" + escape(session.details) + "</pre>" : "") + startButton("Try again"));
     } else {
       $("status").textContent = session.stopped ? "Stopped" : session.ended ? "Session ended" : "";
-      const why = session.ended ? "<p>The session ended after its idle or duration limit.</p>" : "";
+      const why = session.ended
+        ? "<p>The session ended after its idle or duration limit.</p>"
+        : session.unviewed
+          ? "<p>The session was stopped because no page showed it.</p>"
+          : "";
       message(why + startButton("Start " + names[platform]));
     }
   };
@@ -416,8 +468,42 @@ const server = http.createServer((req, res) => {
   res.end(page(url.searchParams.get("platform")));
 });
 
-server.listen(config.port, "127.0.0.1", () =>
-  log(
-    `simulator launcher listening on 127.0.0.1:${config.port} for ${config.platforms.join(", ")}`,
-  ),
-);
+// Stops every session of this workspace, for when the workspace stops.
+const stopAll = async () => {
+  await Promise.all(
+    config.platforms.map(async (platform) => {
+      const { id } = loadState(platform);
+      if (!id) return;
+      log(`${platform}: stopping session ${id}`);
+      await stopSession(id);
+      clearState(platform);
+    }),
+  );
+  await stopUntracked();
+};
+
+if (process.argv[2] === "stop-all") {
+  stopAll().then(() => process.exit(0));
+} else {
+  server.listen(config.port, "127.0.0.1", () => {
+    log(
+      `simulator launcher listening on 127.0.0.1:${config.port} for ${config.platforms.join(", ")}`,
+    );
+    stopUntracked().catch((err) =>
+      log(`could not stop untracked sessions: ${err}`),
+    );
+    if (config.unviewedTimeoutMs > 0) {
+      let sweeping = false;
+      setInterval(
+        () => {
+          if (sweeping) return;
+          sweeping = true;
+          stopUnviewed()
+            .catch((err) => log(`could not stop unviewed sessions: ${err}`))
+            .finally(() => (sweeping = false));
+        },
+        Math.min(15000, config.unviewedTimeoutMs / 4),
+      );
+    }
+  });
+}

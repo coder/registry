@@ -46,6 +46,11 @@ run "defaults" {
   }
 
   assert {
+    condition     = length(coder_script.stop_simulators) == 0
+    error_message = "without simulators there are no sessions to stop when the workspace stops"
+  }
+
+  assert {
     condition     = local.module_dir_name == ".coder-modules/coder-labs/expo"
     error_message = "module data should live under .coder-modules/coder-labs/expo"
   }
@@ -133,6 +138,29 @@ run "simulator_buttons" {
     condition     = !strcontains(local.install_script, "ARG_LAUNCHER_SCRIPT=''")
     error_message = "the launcher should be installed when simulators are set"
   }
+
+  assert {
+    condition     = strcontains(local.start_script, "ARG_SIMULATOR_UNVIEWED='2'")
+    error_message = "the launcher should stop sessions no page has shown for 2 minutes by default"
+  }
+
+  assert {
+    condition     = coder_script.stop_simulators[0].run_on_stop && strcontains(coder_script.stop_simulators[0].script, "ARG_SIMULATORS='ios android'")
+    error_message = "the workspace should stop its simulator sessions when it stops"
+  }
+}
+
+run "rejects_short_unviewed_timeout" {
+  command = plan
+
+  variables {
+    agent_id                           = "test-agent"
+    workdir                            = "/home/coder/app"
+    simulators                         = ["ios"]
+    simulator_unviewed_timeout_minutes = 1
+  }
+
+  expect_failures = [var.simulator_unviewed_timeout_minutes]
 }
 
 run "simulators_require_workdir" {
