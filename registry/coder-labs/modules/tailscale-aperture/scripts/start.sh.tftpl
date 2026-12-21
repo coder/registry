@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# This file can hold the auth key and the owner's session token, so keep it
+# private to the workspace user.
+chmod 700 "$0" 2> /dev/null || true
+
+# module_directory is a constant set in main.tf, so double-quoting it to
+# expand its literal "$HOME" at runtime is safe.
+ARG_MODULE_DIRECTORY="${ARG_MODULE_DIRECTORY}"
+# install_dir can hold a literal $HOME or ~, expanded on the next lines.
+# shellcheck disable=SC2016
+ARG_INSTALL_DIR='${ARG_INSTALL_DIR}'
+ARG_INSTALL_DIR="$${ARG_INSTALL_DIR/#\~/$HOME}"
+ARG_INSTALL_DIR="$${ARG_INSTALL_DIR//\$HOME/$HOME}"
+ARG_BRIDGE_NAME='${ARG_BRIDGE_NAME}'
+ARG_PORT='${ARG_PORT}'
+ARG_READY_TIMEOUT='${ARG_READY_TIMEOUT}'
+ARG_AUTH_KEY=$(echo -n '${ARG_AUTH_KEY}' | base64 -d)
+ARG_EXTERNAL_AUTH_ID='${ARG_EXTERNAL_AUTH_ID}'
+ARG_UNLINK_TOKEN=$(echo -n '${ARG_UNLINK_TOKEN}' | base64 -d)
+KEY_FROM_CODER=""
+
+export PATH="$${ARG_INSTALL_DIR}:$PATH"
+
+BASE_URL="http://127.0.0.1:$${ARG_PORT}"
+LOG_DIR="$${ARG_MODULE_DIRECTORY}/logs"
+BRIDGE_LOG="$${LOG_DIR}/bridge.log"
+PID_FILE="$${ARG_MODULE_DIRECTORY}/bridge.pid"
+
+echo "--------------------------------"
+printf "ARG_BRIDGE_NAME: %s\n" "$${ARG_BRIDGE_NAME}"
+printf "ARG_PORT: %s\n" "$${ARG_PORT}"
+printf "ARG_READY_TIMEOUT: %s\n" "$${ARG_READY_TIMEOUT}"
+printf "ARG_AUTH_KEY: %s\n" "$${ARG_AUTH_KEY:+(set)}"
+printf "ARG_EXTERNAL_AUTH_ID: %s\n" "$${ARG_EXTERNAL_AUTH_ID}"
+printf "BRIDGE_LOG: %s\n" "$${BRIDGE_LOG}"
+echo "--------------------------------"
+
+mkdir -p "$${LOG_DIR}"
+
+bridge_ready() {
+  curl -sf --max-time 5 "$${BASE_URL}/v1/models" > /dev/null 2>&1
+}
+
+# Any HTTP answer means something already owns the port.
+port_answers() {
+  [ "$(curl -s -o /dev/null --max-time 5 -w '%%{http_code}' "$${BASE_URL}/" 2> /dev/null || true)" != "000" ]
+}
+
+# A stale pid file after a restart can name an unrelated process, so check
+# the command line when /proc has it.
+bridge_pid() {
+  local pid
+  pid="$(cat "$${PID_FILE}" 2> /dev/null || true)"
+  if [ -z "$${pid}" ] || ! kill -0 "$${pid}" 2> /dev/null; then
+    return
+  fi
+  if [ -r "/proc/$${pid}/cmdline" ]; then
+    local cmdline
+    cmdline="$(tr '\0' ' ' < "/proc/$${pid}/cmdline" 2> /dev/null || true)"
+    if [[ "$${cmdline}" != *"aperture serve"* ]]; then
+      return
+    fi
+  fi
+  echo "$${pid}"
+}
+
+models_status() {
+  curl -s -o /dev/null --max-time 5 -w '%%{http_code}' "$${BASE_URL}/v1/models" 2> /dev/null || true
+}
+
+model_count() {
+  local models
+  models="$(curl -sf --max-time 10 "$${BASE_URL}/v1/models" 2> /dev/null || true)"
+  if command -v jq > /dev/null 2>&1; then
+    printf '%s' "$${models}" | jq -r '.data | length' 2> /dev/null || echo 0
+  else
+    printf '%s' "$${models}" | grep -o '"object": *"model"' | wc -l | tr -d ' '
+  fi
+}
+
+# Capture first: under pipefail, grep -q can stop reading early and make the
+# writer fail with SIGPIPE, which would flip the result.
+has_saved_login() {
+  local described
+  described="$(aperture bridge describe "$${ARG_BRIDGE_NAME}" 2> /dev/null || true)"
+  [[ "$${described}" != *'machine slots on disk: none'* ]]
+}
+
+# Tailscale's one-time key is rejected after its first use, but Coder hands it
+# out until it expires, so remove the owner's link once the key is spent.
+unlink_external_auth() {
+  if [ -z "$${KEY_FROM_CODER}" ] || [ -z "$${ARG_UNLINK_TOKEN}" ] || [ -z "$${CODER_AGENT_URL:-}" ]; then
+    return
+  fi
+  local code="" attempt
+  # Retry: right after the bridge joins, the first call can get no answer (seen once as HTTP 000).
+  for attempt in 1 2 3 4 5; do
+    # The header comes from stdin, so the token never shows in the process list.
+    code="$(printf 'Coder-Session-Token: %s\n' "$${ARG_UNLINK_TOKEN}" \
+      | curl -s -o /dev/null --max-time 15 -w '%%{http_code}' -X DELETE -H @- \
+        "$${CODER_AGENT_URL%/}/api/v2/external-auth/$${ARG_EXTERNAL_AUTH_ID}" 2> /dev/null || true)"
+    if [ "$${code}" = "200" ] || [ "$${code}" = "404" ]; then
+      break
+    fi
+    sleep "$${attempt}"
+  done
+  if [ "$${code}" = "200" ] || [ "$${code}" = "404" ]; then
+    echo "Removed the used Tailscale login from Coder, so the next new workspace asks for a new one."
+  else
+    echo "Warning: could not remove the used Tailscale login from Coder (HTTP $${code:-none}). Unlink Tailscale in Coder's account settings before you create another workspace in the next hour."
+  fi
+  KEY_FROM_CODER=""
+}
+
+login_link() {
+  { grep -o 'log in to continue: .*' "$${BRIDGE_LOG}" 2> /dev/null || true; } | tail -n 1 | sed 's/^log in to continue: //'
+}
+
+if bridge_ready; then
+  echo "Aperture bridge is already running on $${BASE_URL}."
+elif [ -n "$(bridge_pid)" ]; then
+  echo "Aperture bridge is already starting (pid $(bridge_pid)); waiting for it."
+elif port_answers; then
+  echo "Error: port $${ARG_PORT} is in use by another process, and it is not answering /v1/models. Free the port or set a different port." >&2
+  exit 1
+else
+  if [ -z "$${ARG_AUTH_KEY}" ] && [ -n "$${ARG_EXTERNAL_AUTH_ID}" ] && ! has_saved_login; then
+    # Ask Coder for the owner's one-time key only when it is needed: a bridge
+    # with a saved login rejoins without one.
+    if token="$(coder external-auth access-token "$${ARG_EXTERNAL_AUTH_ID}" 2> /dev/null)" && [ -n "$${token}" ]; then
+      ARG_AUTH_KEY="$${token}"
+      KEY_FROM_CODER=1
+      echo "Joining the tailnet as the workspace owner, with the one-time key from their Tailscale login in Coder (external auth \"$${ARG_EXTERNAL_AUTH_ID}\")."
+    elif [[ "$${token}" == http* ]]; then
+      echo "Log in with Tailscale in Coder to join the tailnet as yourself: $${token}"
+      echo "Then restart the workspace."
+    else
+      echo "Warning: could not get a Tailscale key from Coder external auth \"$${ARG_EXTERNAL_AUTH_ID}\"." >&2
+    fi
+    unset token
+  fi
+  if [ -z "$${ARG_AUTH_KEY}" ] && ! has_saved_login; then
+    echo "No Tailscale auth key is set and the bridge has no saved login, so it will print a login URL."
+  fi
+  echo "Starting Aperture bridge $${ARG_BRIDGE_NAME} on $${BASE_URL}"
+  : > "$${BRIDGE_LOG}"
+  detach=()
+  if command -v setsid > /dev/null 2>&1; then
+    detach=(setsid)
+  fi
+  # The bridge outlives this script: detach it and keep its output out of the
+  # script's pipe, or the agent waits on it forever. TS_AUTHKEY goes only to
+  # the bridge process, never to the workspace environment.
+  if [ -n "$${ARG_AUTH_KEY}" ]; then
+    export TS_AUTHKEY="$${ARG_AUTH_KEY}"
+  fi
+  $${detach[@]+"$${detach[@]}"} nohup aperture serve --bridge "$${ARG_BRIDGE_NAME}" --endpoint "$${ARG_BRIDGE_NAME}" --port "$${ARG_PORT}" \
+    >> "$${BRIDGE_LOG}" 2>&1 < /dev/null &
+  echo $! > "$${PID_FILE}"
+  unset TS_AUTHKEY
+  disown 2> /dev/null || true
+fi
+unset ARG_AUTH_KEY
+
+printed_link=""
+status=""
+deadline=$((SECONDS + ARG_READY_TIMEOUT))
+while [ "$${SECONDS}" -lt "$${deadline}" ]; do
+  status="$(models_status)"
+  if [ "$${status}" = "200" ]; then
+    unlink_external_auth
+    echo "Aperture bridge is ready on $${BASE_URL} with $(model_count) models."
+    exit 0
+  fi
+  link="$(login_link)"
+  if [ -n "$${link}" ] && [ "$${link}" != "$${printed_link}" ]; then
+    echo "Aperture bridge needs a Tailscale login. Open this URL to join the tailnet: $${link}"
+    printed_link="$${link}"
+  fi
+  if [ -z "$(bridge_pid)" ] && ! port_answers; then
+    echo "Error: the Aperture bridge exited. Last lines of $${BRIDGE_LOG}:" >&2
+    tail -n 20 "$${BRIDGE_LOG}" >&2 || true
+    exit 1
+  fi
+  sleep 1
+done
+
+if [ -n "$${printed_link}" ]; then
+  echo "Aperture bridge is waiting for the Tailscale login above. It keeps running and serves $${BASE_URL} once the login is done."
+else
+  echo "Warning: Aperture bridge is not ready on $${BASE_URL} after $${ARG_READY_TIMEOUT}s (last /v1/models status: $${status:-none}). It keeps running; see $${BRIDGE_LOG}."
+  tail -n 20 "$${BRIDGE_LOG}" || true
+fi

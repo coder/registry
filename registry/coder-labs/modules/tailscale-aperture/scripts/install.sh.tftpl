@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+ARG_APERTURE_VERSION='${ARG_APERTURE_VERSION}'
+ARG_INSTALL_APERTURE='${ARG_INSTALL_APERTURE}'
+# install_dir can hold a literal $HOME or ~, expanded on the next lines.
+# shellcheck disable=SC2016
+ARG_INSTALL_DIR='${ARG_INSTALL_DIR}'
+ARG_INSTALL_DIR="$${ARG_INSTALL_DIR/#\~/$HOME}"
+ARG_INSTALL_DIR="$${ARG_INSTALL_DIR//\$HOME/$HOME}"
+ARG_BRIDGE_NAME='${ARG_BRIDGE_NAME}'
+ARG_PORT='${ARG_PORT}'
+ARG_APERTURE_URL='${ARG_APERTURE_URL}'
+
+export PATH="$${ARG_INSTALL_DIR}:$PATH"
+
+echo "--------------------------------"
+printf "ARG_APERTURE_VERSION: %s\n" "$${ARG_APERTURE_VERSION}"
+printf "ARG_INSTALL_APERTURE: %s\n" "$${ARG_INSTALL_APERTURE}"
+printf "ARG_INSTALL_DIR: %s\n" "$${ARG_INSTALL_DIR}"
+printf "ARG_BRIDGE_NAME: %s\n" "$${ARG_BRIDGE_NAME}"
+printf "ARG_PORT: %s\n" "$${ARG_PORT}"
+printf "ARG_APERTURE_URL: %s\n" "$${ARG_APERTURE_URL}"
+echo "--------------------------------"
+
+installed_version() {
+  aperture --version 2> /dev/null | awk 'NR == 1 { print $1 }'
+}
+
+install_aperture() {
+  if [ "$${ARG_INSTALL_APERTURE}" != "true" ]; then
+    echo "Skipping Aperture CLI installation as per configuration."
+    return
+  fi
+
+  local current
+  current="$(installed_version || true)"
+  if [ "$${current}" = "$${ARG_APERTURE_VERSION}" ]; then
+    echo "Aperture CLI $${ARG_APERTURE_VERSION} is already installed."
+    return
+  fi
+
+  for tool in curl tar; do
+    if ! command -v "$${tool}" > /dev/null 2>&1; then
+      echo "Error: $${tool} is required to install the Aperture CLI." >&2
+      exit 1
+    fi
+  done
+  if ! command -v sha256sum > /dev/null 2>&1 && ! command -v shasum > /dev/null 2>&1; then
+    echo "Error: sha256sum or shasum is required to verify the Aperture CLI download." >&2
+    exit 1
+  fi
+
+  mkdir -p "$${ARG_INSTALL_DIR}"
+  echo "Installing Aperture CLI $${ARG_APERTURE_VERSION} to $${ARG_INSTALL_DIR}"
+  # The release install script checks the download against the release checksums.
+  curl -fsSL "https://raw.githubusercontent.com/tailscale/aperture-cli/$${ARG_APERTURE_VERSION}/install.sh" \
+    | APERTURE_VERSION="$${ARG_APERTURE_VERSION}" APERTURE_INSTALL_DIR="$${ARG_INSTALL_DIR}" sh
+}
+
+install_aperture
+
+if ! command -v aperture > /dev/null 2>&1; then
+  echo "Error: the aperture command was not found in $${ARG_INSTALL_DIR} or on PATH." >&2
+  exit 1
+fi
+echo "Aperture CLI: $(aperture --version 2>&1 | head -n 1)"
+
+# bridge add and endpoint add fail when the name already exists, so check first.
+# A different stored port is fine: the start script passes --port to serve.
+if aperture bridge list | awk -v name="$${ARG_BRIDGE_NAME}" 'NR > 1 && $1 == name { found = 1 } END { exit !found }'; then
+  echo "Aperture bridge $${ARG_BRIDGE_NAME} already exists."
+else
+  aperture bridge add "$${ARG_BRIDGE_NAME}" --port "$${ARG_PORT}"
+fi
+
+existing_endpoint="$(aperture endpoint list | awk -v name="$${ARG_BRIDGE_NAME}" 'NR > 1 && $1 == name { print $2 " " $3 }')"
+if [ "$${existing_endpoint}" = "$${ARG_APERTURE_URL} $${ARG_BRIDGE_NAME}" ]; then
+  echo "Aperture endpoint $${ARG_BRIDGE_NAME} already points at $${ARG_APERTURE_URL}."
+else
+  if [ -n "$${existing_endpoint}" ]; then
+    echo "Replacing Aperture endpoint $${ARG_BRIDGE_NAME} ($${existing_endpoint})."
+    aperture endpoint delete "$${ARG_BRIDGE_NAME}"
+  fi
+  aperture endpoint add "$${ARG_BRIDGE_NAME}" --bridge "$${ARG_BRIDGE_NAME}" "$${ARG_APERTURE_URL}"
+fi
+
+echo "Aperture CLI is installed and bridge $${ARG_BRIDGE_NAME} is configured for $${ARG_APERTURE_URL}."
