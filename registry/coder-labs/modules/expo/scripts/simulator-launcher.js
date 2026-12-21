@@ -24,10 +24,16 @@ const config = {
   maxIdleMinutes: process.env.MAX_IDLE_MINUTES || "",
   unviewedTimeoutMs: Number(process.env.UNVIEWED_TIMEOUT_MINUTES || 0) * 60000,
   monitorIntervalMs: Number(process.env.MONITOR_INTERVAL_SECONDS || 60) * 1000,
-  // Marks this workspace's sessions so they can be found after the launcher
-  // loses its state.
+  // Marks this agent's sessions so they can be found after the launcher loses
+  // its state. Each agent of a workspace runs its own launcher.
   workspaceTag: process.env.CODER_WORKSPACE_ID
-    ? `coder-workspace-${process.env.CODER_WORKSPACE_ID}`
+    ? [
+        "coder-workspace",
+        process.env.CODER_WORKSPACE_ID,
+        process.env.CODER_WORKSPACE_AGENT_NAME,
+      ]
+        .filter(Boolean)
+        .join("-")
     : "",
 };
 const helper = path.join(config.moduleDir, "bin", "coder-expo");
@@ -46,6 +52,10 @@ const activeStatuses = ["new", "queued", "starting", "in-progress"];
 
 const log = (...args) => console.log(new Date().toISOString(), ...args);
 
+// eas calls get less time while the workspace stops, so stopping fits in the
+// stop script's timeout.
+let callTimeoutMs = 5 * 60 * 1000;
+
 const run = (command, args, options = {}) =>
   new Promise((resolve) => {
     const child = execFile(
@@ -55,7 +65,7 @@ const run = (command, args, options = {}) =>
         cwd: config.projectDir,
         env: childEnv,
         maxBuffer: 16 * 1024 * 1024,
-        timeout: options.timeout ?? 5 * 60 * 1000,
+        timeout: options.timeout ?? callTimeoutMs,
         killSignal: options.killSignal ?? "SIGTERM",
       },
       (error, stdout, stderr) =>
@@ -155,7 +165,10 @@ const preflight = async () => {
   }
   const url = (await run(helper, ["url"])).stdout.trim();
   try {
-    const response = await fetch(`${url}/status`, { redirect: "manual" });
+    const response = await fetch(`${url}/status`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(10000),
+    });
     if (
       response.ok &&
       (await response.text()).includes("packager-status:running")
@@ -166,6 +179,18 @@ const preflight = async () => {
 };
 
 let shuttingDown = false;
+
+// Whether the monitor should look for untracked sessions: at launch, and after
+// anything that may have left a session running without the launcher knowing
+// its ID. Failed looks back off, because they fail until the project is linked
+// to EAS and a token is set.
+let needsSweep = true;
+let sweepFailures = 0;
+let nextSweepAt = 0;
+const requestSweep = () => {
+  needsSweep = true;
+  nextSweepAt = 0;
+};
 
 const start = async (platform, origin) => {
   const session = { status: "starting", startedAt: new Date().toISOString() };
@@ -222,9 +247,14 @@ const start = async (platform, origin) => {
   const id = output?.id;
   const previewUrl = output?.remoteConfig?.previewApiUrl;
 
-  if (id && (session.cancelled || !previewUrl)) {
-    log(`${platform}: stopping session ${id}, which cannot be shown`);
-    if (!(await stopSession(id)).ok) needsSweep = true;
+  // eas may have created a session it could not stop or report, for example
+  // when the create response was lost, so look for one.
+  if (!(result.ok && id && previewUrl && !session.cancelled)) {
+    if (id) {
+      log(`${platform}: stopping session ${id}, which cannot be shown`);
+      await stopSession(id);
+    }
+    requestSweep();
   }
   if (session.cancelled) {
     log(`${platform}: start cancelled`);
@@ -243,7 +273,11 @@ const start = async (platform, origin) => {
     sessionUrl: output.deviceRunSessionUrl,
     startedAt: session.startedAt,
   };
-  saveState(platform, ready);
+  try {
+    saveState(platform, ready);
+  } catch (err) {
+    log(`${platform}: could not save the session state: ${err}`);
+  }
   settle(platform, session, ready);
   log(`${platform}: session ${id} is ready`);
 };
@@ -254,9 +288,12 @@ const start = async (platform, origin) => {
 const stop = async (platform, reason = {}) => {
   const session = sessions[platform];
   if (session.status === "starting") {
-    if (!session.cancelled) log(`${platform}: cancelling the start`);
-    session.cancelled = true;
-    session.child?.kill("SIGINT");
+    // A second SIGINT makes eas exit before it stops the session.
+    if (!session.cancelled) {
+      log(`${platform}: cancelling the start`);
+      session.cancelled = true;
+      session.child?.kill("SIGINT");
+    }
     return;
   }
   if (session.status !== "ready") {
@@ -282,10 +319,6 @@ const stop = async (platform, reason = {}) => {
 // The page asks for the session every 30s or less while it is open.
 const launchedAt = Date.now();
 const viewedAt = {};
-// Whether to look for untracked sessions: at launch, after a failed stop, and
-// until a look succeeds.
-let needsSweep = true;
-
 const monitor = async () => {
   for (const platform of config.platforms) {
     const unviewedFor = Date.now() - (viewedAt[platform] ?? launchedAt);
@@ -303,12 +336,30 @@ const monitor = async () => {
 
   const tracked = () =>
     config.platforms.filter((p) => sessions[p].status === "ready");
-  if (!tracked().length && !needsSweep) return;
+  if (!tracked().length && (!needsSweep || Date.now() < nextSweepAt)) return;
   const before = Object.fromEntries(
     config.platforms.map((p) => [p, sessions[p]]),
   );
+  // A request made while this look runs stays set for the next one.
+  const sweeping = needsSweep;
+  needsSweep = false;
   const active = await listActive();
-  if (!active) return; // Try again on the next run.
+  if (!active) {
+    if (sweeping) {
+      needsSweep = true;
+      sweepFailures++;
+      const delay = Math.min(
+        30 * 60 * 1000,
+        config.monitorIntervalMs * 2 ** sweepFailures,
+      );
+      nextSweepAt = Date.now() + delay;
+      if (sweepFailures === 1) {
+        log("could not list simulator sessions; retrying with backoff");
+      }
+    }
+    return;
+  }
+  sweepFailures = 0;
   const activeIds = new Set(active.map((s) => s.id));
 
   // Sessions that reached their idle or duration limit, or were stopped
@@ -321,20 +372,21 @@ const monitor = async () => {
     settle(platform, session, { status: "idle", ended: true });
   }
 
-  if (!config.workspaceTag) {
-    needsSweep = false;
+  if (!config.workspaceTag) return;
+  // A session that is starting or stopping may be listed but not tracked yet.
+  if (config.platforms.some(busy)) {
+    if (sweeping) needsSweep = true;
     return;
   }
-  // A session that is starting or stopping may be listed but not tracked yet.
-  if (config.platforms.some(busy)) return;
   const trackedIds = new Set(config.platforms.map((p) => sessions[p].id));
-  let ok = true;
-  for (const session of active) {
-    if (trackedIds.has(session.id)) continue;
-    log(`stopping untracked session ${session.id}`);
-    ok = (await stopSession(session.id)).ok && ok;
-  }
-  needsSweep = !ok;
+  const untracked = active.filter((s) => !trackedIds.has(s.id));
+  const results = await Promise.all(
+    untracked.map((session) => {
+      log(`stopping untracked session ${session.id}`);
+      return stopSession(session.id);
+    }),
+  );
+  if (results.some((result) => !result.ok)) needsSweep = true;
 };
 
 let monitoring = null;
@@ -422,6 +474,7 @@ const handleAPI = async (req, res, url) => {
     if (status === "idle" || status === "error") {
       start(platform, origin).catch((err) => {
         log(`${platform}: start failed: ${err}`);
+        requestSweep();
         sessions[platform] = {
           status: "error",
           error: "The launcher failed to start a session.",
@@ -503,7 +556,9 @@ const page = (platform) => `<!doctype html>
     if (ready) {
       $("status").textContent = session.stopError
         ? "Expo Simulators did not confirm the stop: " + session.stopError
-        : "Running in Expo Simulators. The session stops " + unviewedMinutes + " minutes after you close this page.";
+        : unviewedMinutes > 0
+          ? "Running in Expo Simulators. The session stops " + unviewedMinutes + " minutes after you close this page."
+          : "Running in Expo Simulators until you stop it or it reaches its idle or duration limit.";
       if (shown !== session.previewUrl) {
         main.innerHTML = "";
         const frame = document.createElement("iframe");
@@ -559,12 +614,12 @@ const page = (platform) => `<!doctype html>
   } else {
     $("title").textContent = names[platform];
     document.title = names[platform];
-    // Opening the app starts a session. Reloading or restoring the page does
-    // not, so a session that ended or was stopped stays stopped.
+    // Opening the app starts a session. Reloading the page or going back to
+    // it does not, so a session that ended or was stopped stays stopped.
     const navigation = performance.getEntriesByType("navigation")[0];
     const opened = !navigation || navigation.type === "navigate";
     api("session", "GET").then((session) =>
-      opened && session.status === "idle" && !session.stopped && !session.ended ? begin() : render(session),
+      opened && (session.status === "idle" || session.status === "error") ? begin() : render(session),
     );
   }
 </script>
@@ -600,10 +655,12 @@ const server = http.createServer((req, res) => {
 const shutdown = async () => {
   if (shuttingDown) return;
   shuttingDown = true;
+  callTimeoutMs = 10000;
   log("stopping all sessions");
   server.close();
+  // Cancelled starts stop their sessions within this deadline.
+  const deadline = Date.now() + 20000;
   await Promise.all(config.platforms.map((p) => stop(p)));
-  const deadline = Date.now() + 25000;
   while (config.platforms.some(busy) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
@@ -613,11 +670,16 @@ const shutdown = async () => {
       .map((p) => stop(p)),
   );
   await monitoring;
-  needsSweep = true;
+  requestSweep();
   await monitor().catch((err) => log(`final sweep failed: ${err}`));
-  if (!config.platforms.some((p) => sessions[p].status === "ready")) {
-    fs.rmSync(pidPath, { force: true });
-  }
+  // Without the pid file, stop-all trusts that every session stopped.
+  const clean =
+    !needsSweep &&
+    config.platforms.every(
+      (p) => sessions[p].status === "idle" || sessions[p].status === "error",
+    );
+  if (clean) fs.rmSync(pidPath, { force: true });
+  else log("some sessions may still be running");
   process.exit(0);
 };
 
@@ -643,25 +705,28 @@ const readPid = () => {
 // cancelled too. When no launcher runs, or it did not finish, stops the
 // sessions in the state files and the untracked ones here.
 const stopAll = async () => {
+  callTimeoutMs = 10000;
   const pid = readPid();
   if (pid && pid !== process.pid && isLauncher(pid)) {
     process.kill(pid, "SIGTERM");
-    // The stop script has 60s, and the launcher waits up to 25s for starts.
-    const deadline = Date.now() + 40000;
+    // The launcher needs at most about 40s. The stop script has 90s.
+    const deadline = Date.now() + 45000;
     while (isLauncher(pid) && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
     if (!fs.existsSync(pidPath)) return;
   }
-  for (const platform of config.platforms) {
-    sessions[platform] = loadState(platform);
-    const { id } = sessions[platform];
-    if (id && (await stopSession(id)).ok) {
-      clearState(platform);
-      sessions[platform] = { status: "idle" };
-    }
-  }
-  needsSweep = true;
+  await Promise.all(
+    config.platforms.map(async (platform) => {
+      sessions[platform] = loadState(platform);
+      const { id } = sessions[platform];
+      if (id && (await stopSession(id)).ok) {
+        clearState(platform);
+        sessions[platform] = { status: "idle" };
+      }
+    }),
+  );
+  requestSweep();
   await monitor();
 };
 

@@ -221,10 +221,16 @@ exclude_simulator_env() {
     /*) ;;
     *) exclude="$${dir}/$${exclude}" ;;
   esac
-  mkdir -p "$(dirname "$${exclude}")"
-  if ! grep -qxF ".env.eas-simulator" "$${exclude}" 2> /dev/null; then
-    echo ".env.eas-simulator" >> "$${exclude}"
+  grep -qxF ".env.eas-simulator" "$${exclude}" 2> /dev/null && return 0
+  # Start on a new line, so the last rule in the file stays intact.
+  if ! {
+    mkdir -p "$(dirname "$${exclude}")" &&
+      { [ ! -s "$${exclude}" ] || [ -z "$(tail -c 1 "$${exclude}")" ] || echo; } >> "$${exclude}" &&
+      echo ".env.eas-simulator" >> "$${exclude}"
+  } 2> /dev/null; then
+    echo "WARNING: could not add .env.eas-simulator to $${exclude}. Do not commit that file." >&2
   fi
+  return 0
 }
 
 start_metro() {

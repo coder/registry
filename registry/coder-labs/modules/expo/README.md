@@ -132,15 +132,15 @@ module "expo" {
 
 A button starts an Expo Simulators session, opens the project in Expo Go, and shows the live device in the page.
 Opening the button again returns to the running session.
-The page has **Stop** and **Restart** controls. Reloading the page after a session stopped or ended shows a **Start** button instead of starting a new session.
+The page has **Stop** and **Restart** controls. Reloading the page never starts a new session.
 
 Sessions use the EAS plan's simulator minutes until they stop, so the module stops a session when:
 
 - No simulator page has been open for `simulator_unviewed_timeout_minutes` (2), for example after you close its tab. A page in a background tab still counts as open.
-- The workspace stops. Stop scripts only run when the template gives the workspace time to shut down, for example `destroy_grace_seconds = 60` on a `docker_container` or `termination_grace_period_seconds` on a Kubernetes pod. Without it, sessions run until one of the other limits.
+- The workspace stops. Stop scripts only run when the template gives the workspace time to shut down, for example `destroy_grace_seconds = 120` on a `docker_container` or `termination_grace_period_seconds` on a Kubernetes pod. Without it, sessions run until one of the other limits.
 - Expo Simulators sees no activity for `simulator_max_idle_minutes` (10), or the session reaches `simulator_max_duration_minutes` (30).
 
-The module tags each session with the workspace ID. When the workspace starts, it stops tagged sessions it no longer tracks, such as sessions left running after the home directory was reset.
+The module tags each session with the workspace ID and agent name. When the workspace starts, it stops tagged sessions it no longer tracks, such as sessions left running after the home directory was reset.
 
 Before it starts a session, the page checks that Metro is running and that devices can reach it without signing in to Coder, and explains what to change when they can't.
 The project in `workdir` must be linked to an EAS project. Run `eas init` once to add `extra.eas.projectId` to the app config.

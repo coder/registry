@@ -325,7 +325,7 @@ resource "coder_script" "stop_simulators" {
   icon               = var.icon
   run_on_stop        = true
   start_blocks_login = false
-  timeout            = 60
+  timeout            = 90
   script             = local.stop_script
 }
 

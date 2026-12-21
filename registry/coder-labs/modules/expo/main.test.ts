@@ -156,19 +156,21 @@ const startFakeMetro = async (id: string, origin: string, port = 8081) => {
 const launcherState = `${home}/.coder-modules/coder-labs/expo/simulators/ios.json`;
 
 // Installs the module with an eas stub and runs the simulator launcher with a
-// fake Metro. The stub's start waits for SIGINT while /tmp/start-delay exists,
-// its stop fails while /tmp/stop-fails exists, and `listCase` answers
-// simulator:list.
+// fake Metro. The stub keeps a file per live session in /tmp/live. Like eas,
+// its start stops the session it created on SIGINT, after a second of cleanup,
+// and exits at once on a second SIGINT. Files in /tmp make it fail: start-delay
+// makes a start wait for SIGINT, start-fails creates a session and then fails
+// without reporting it, and stop-fails fails stops.
 const startLauncher = async (
   id: string,
   scripts: Record<string, string>,
-  listCase: string,
+  live: string[] = [],
 ) => {
   await install(id, scripts);
   await execContainer(id, [
     "bash",
     "-c",
-    `mkdir -p ${projectDir} && echo '{}' > ${projectDir}/package.json`,
+    `mkdir -p ${projectDir} /tmp/live && echo '{}' > ${projectDir}/package.json && cd /tmp/live && touch ${live.join(" ")} /dev/null`,
   ]);
   await writeExecutable({
     containerId: id,
@@ -177,20 +179,38 @@ const startLauncher = async (
 echo "$*" >> /tmp/eas-calls
 case "$1" in
   simulator:start)
+    n=$(( $(cat /tmp/start-count 2> /dev/null || echo 0) + 1 ))
+    echo "$n" > /tmp/start-count
+    id="sess-$n"
+    touch "/tmp/live/$id"
+    if [ -e /tmp/start-fails ]; then echo "lost response" >&2; exit 1; fi
     if [ -e /tmp/start-delay ]; then
-      trap 'kill $!; echo "start cancelled" >> /tmp/eas-calls; exit 130' INT
-      sleep 60 & wait $!
+      signals=0
+      trap 'signals=$((signals + 1))' INT
+      until [ "$signals" -gt 0 ]; do sleep 0.1; done
+      for _ in $(seq 10); do
+        sleep 0.1
+        if [ "$signals" -gt 1 ]; then echo "forced exit" >> /tmp/eas-calls; exit 130; fi
+      done
+      rm -f "/tmp/live/$id"
+      echo "start cancelled" >> /tmp/eas-calls
+      exit 130
     fi
-    touch /tmp/sess-1
-    echo '{"id":"sess-1","remoteConfig":{"previewApiUrl":"https://preview.example.com/"}}' ;;
+    echo "{\\"id\\":\\"$id\\",\\"remoteConfig\\":{\\"previewApiUrl\\":\\"https://preview.example.com/$id\\"}}" ;;
   simulator:stop)
-    if [ -e /tmp/stop-fails ]; then echo "network error" >&2; exit 1; fi ;;
-  ${listCase}
+    if [ -e /tmp/stop-fails ]; then echo "network error" >&2; exit 1; fi
+    rm -f "/tmp/live/$3" ;;
+  simulator:list)
+    printf '{"sessions":[%s]}' "$(ls /tmp/live | sed 's/.*/{"id":"&"}/' | paste -sd,)" ;;
 esac
 `,
   });
   await startFakeMetro(id, "http://127.0.0.1:8081");
-  const env = { CODER_WORKSPACE_ID: "ws-1", VSCODE_PROXY_URI: proxyURI };
+  const env = {
+    CODER_WORKSPACE_ID: "ws-1",
+    CODER_WORKSPACE_AGENT_NAME: "main",
+    VSCODE_PROXY_URI: proxyURI,
+  };
   // A short timeout and monitor interval keep the tests fast. The module
   // allows a timeout of 2 minutes or more.
   await run(
@@ -205,6 +225,8 @@ esac
       `node -e 'fetch("http://127.0.0.1:19080" + process.argv[1], JSON.parse(process.argv[2])).then(async (r) => { console.log(await r.text()); process.exit(r.ok ? 0 : 1); }, () => process.exit(2))' '${path}' '${JSON.stringify(init)}'`,
     );
   const calls = () => readFileContainer(id, "/tmp/eas-calls");
+  const liveSessions = async () =>
+    (await run(id, "ls /tmp/live")).stdout.split("\n").filter(Boolean);
   const waitFor = async (check: () => Promise<boolean>, what: string) => {
     for (let i = 0; i < 100; i++) {
       if (await check()) return;
@@ -222,6 +244,8 @@ esac
     request,
     calls,
     session,
+    liveSessions,
+    waitFor,
     post: (action: string) =>
       request(`/api/${action}?platform=ios`, {
         method: "POST",
@@ -232,6 +256,11 @@ esac
       waitFor(async () => (await calls()).includes(call), call),
     waitForSession: (status: string) =>
       waitFor(async () => (await session()).status === status, status),
+    waitForNoLiveSessions: () =>
+      waitFor(
+        async () => (await liveSessions()).length === 0,
+        "no live sessions",
+      ),
     stopWorkspace: async () => {
       await writeExecutable({
         containerId: id,
@@ -413,11 +442,12 @@ echo "pwd=$PWD args=$* proxy=$EXPO_PACKAGER_PROXY_URL" > /tmp/npx-call
     // A project inside a larger repository uses the repository's exclude file.
     await run(
       id,
-      `git init -q /tmp/mono && mkdir -p /tmp/mono/apps/mobile && ${helper} exclude-env /tmp/mono/apps/mobile`,
+      `git init -q /tmp/mono && printf secrets.txt > /tmp/mono/.git/info/exclude && mkdir -p /tmp/mono/apps/mobile && ${helper} exclude-env /tmp/mono/apps/mobile`,
     );
+    // The existing rule, which had no trailing newline, stays intact.
     expect(
-      await readFileContainer(id, "/tmp/mono/.git/info/exclude"),
-    ).toContain(".env.eas-simulator");
+      (await readFileContainer(id, "/tmp/mono/.git/info/exclude")).split("\n"),
+    ).toEqual(["secrets.txt", ".env.eas-simulator", ""]);
   });
 
   test("connect-starts-metro-or-shows-qr-and-log", async () => {
@@ -555,28 +585,20 @@ fi
 
   test("simulator-sessions-stop-when-nobody-uses-them", async () => {
     const { id, scripts } = await setup({ simulators: '["ios"]' });
-    const launcher = await startLauncher(
-      id,
-      scripts,
-      // Lists an untracked session that a lost state file left running, and
-      // sess-1 once it started.
-      `simulator:list)
-    if [ -e /tmp/sess-1 ]; then echo '{"sessions":[{"id":"orphan-1"},{"id":"sess-1"}]}'
-    else echo '{"sessions":[{"id":"orphan-1"}]}'; fi ;;`,
-    );
+    // orphan-1 was left running when a lost state file forgot it.
+    const launcher = await startLauncher(id, scripts, ["orphan-1"]);
 
-    // On startup, the launcher stops sessions of this workspace it does not
-    // track.
+    // On startup, the launcher stops sessions of this agent it does not track.
     await launcher.waitForCall("simulator:stop --id orphan-1");
     expect(await launcher.calls()).toContain(
-      "simulator:list --json --limit 50 --tag coder-workspace-ws-1",
+      "simulator:list --json --limit 50 --tag coder-workspace-ws-1-main",
     );
 
     // A session that no page asks about is stopped.
     await launcher.post("start");
     await launcher.waitForCall("simulator:start");
     expect(await launcher.calls()).toContain(
-      "--tag coder --tag coder-workspace-ws-1",
+      "--tag coder --tag coder-workspace-ws-1-main",
     );
     await launcher.waitForCall("simulator:stop --id sess-1");
     expect(await launcher.session()).toMatchObject({
@@ -586,25 +608,19 @@ fi
 
     // Stopping the workspace when the launcher is gone stops the session in
     // the state file and the untracked ones.
-    await run(id, "pkill -f simulator-launcher.js; : > /tmp/eas-calls");
+    await run(id, "pkill -f simulator-launcher.js");
     await run(
       id,
-      `echo '{"id":"sess-2","previewUrl":"https://preview.example.com/"}' > ${launcherState}`,
+      `echo '{"id":"sess-9","previewUrl":"https://preview.example.com/"}' > ${launcherState} && touch /tmp/live/sess-9 /tmp/live/orphan-2`,
     );
     expect((await launcher.stopWorkspace()).exitCode).toBe(0);
-    const calls = await launcher.calls();
-    expect(calls).toContain("simulator:stop --id sess-2");
-    expect(calls).toContain("simulator:stop --id orphan-1");
+    expect(await launcher.liveSessions()).toEqual([]);
     expect((await run(id, `test -e ${launcherState}`)).exitCode).toBe(1);
   });
 
-  test("simulator-launcher-cancels-starts-and-keeps-failed-stops", async () => {
+  test("simulator-launcher-leaves-no-session-running", async () => {
     const { id, scripts } = await setup({ simulators: '["ios"]' });
-    const launcher = await startLauncher(
-      id,
-      scripts,
-      `simulator:list) echo '{"sessions":[{"id":"sess-1"}]}' ;;`,
-    );
+    const launcher = await startLauncher(id, scripts);
 
     // Other apps of the same Coder user are same-site, not same-origin.
     const crossSite = await launcher.request("/api/session?platform=ios", {
@@ -612,14 +628,16 @@ fi
     });
     expect(crossSite.stdout).toContain("cross-origin request");
 
-    // Stopping a session that is still starting cancels the start, and eas
-    // stops the session it created.
+    // Stopping a session that is still starting cancels the start, once, so
+    // eas stops the session it created.
     await run(id, "touch /tmp/start-delay");
     await launcher.post("start");
     await launcher.waitForCall("simulator:start");
     expect((await launcher.post("stop")).stdout).toContain('"stopping"');
-    await launcher.waitForCall("start cancelled");
+    await launcher.post("stop");
     await launcher.waitForSession("idle");
+    expect(await launcher.calls()).not.toContain("forced exit");
+    expect(await launcher.liveSessions()).toEqual([]);
 
     // A stop that EAS does not confirm keeps the session, so it can be retried.
     await run(id, "rm /tmp/start-delay");
@@ -636,12 +654,22 @@ fi
     expect((await launcher.post("stop")).stdout).toContain('"idle"');
     expect((await run(id, `test -e ${launcherState}`)).exitCode).toBe(1);
 
-    // Stopping the workspace cancels a start in progress.
-    await run(id, "touch /tmp/start-delay; : > /tmp/eas-calls");
+    // A start that fails after it created a session leads to a sweep.
+    await run(id, "touch /tmp/start-fails");
     await launcher.post("start");
-    await launcher.waitForCall("simulator:start");
+    await launcher.waitForSession("error");
+    await launcher.waitForNoLiveSessions();
+    await run(id, "rm /tmp/start-fails");
+
+    // Stopping the workspace cancels a start in progress.
+    await run(id, "touch /tmp/start-delay");
+    await launcher.post("start");
+    await launcher.waitFor(
+      async () => (await launcher.liveSessions()).length === 1,
+      "the session to be created",
+    );
     expect((await launcher.stopWorkspace()).exitCode).toBe(0);
-    expect(await launcher.calls()).toContain("start cancelled");
+    expect(await launcher.liveSessions()).toEqual([]);
     expect((await run(id, "pgrep -f simulator-launcher.js")).exitCode).toBe(1);
   });
 
