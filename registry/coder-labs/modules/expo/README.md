@@ -60,7 +60,7 @@ The **Expo** button on the workspace page opens a terminal that runs `coder-expo
 - When Metro is running, it shows QR codes for Expo Go and, if the project uses `expo-dev-client`, for development builds. Then it follows the Metro log.
 - When Metro is not running, it starts Metro in that terminal with Expo's interactive interface and QR code.
 
-With `start_metro = true`, Metro starts in the background once the project's dependencies are installed, and its log is at `~/.coder-modules/coder-labs/expo/logs/metro.log`.
+With `start_metro = true`, Metro starts in the background when the workspace starts, and its log is at `~/.coder-modules/coder-labs/expo/logs/metro.log`. The start script waits up to 5 minutes for the project's `package.json`, but not for its dependencies: if `expo` is not installed in `node_modules` by then, install the dependencies and run `coder-expo start`.
 Devices load the app through a hidden Coder app with the slug `expo`, because Metro answers browsers with its raw manifest.
 
 On a deployment without a wildcard access URL, or when devices can't reach your Coder deployment, use Expo's tunnel and give the workspace an Expo token:

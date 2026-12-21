@@ -34,6 +34,8 @@ const config = {
       ]
         .filter(Boolean)
         .join("-")
+        // EAS stores tags in lowercase, and agent names may have capitals.
+        .toLowerCase()
     : "",
 };
 const helper = path.join(config.moduleDir, "bin", "coder-expo");

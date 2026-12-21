@@ -160,7 +160,8 @@ const launcherState = `${home}/.coder-modules/coder-labs/expo/simulators/ios.jso
 // its start stops the session it created on SIGINT, after a second of cleanup,
 // and exits at once on a second SIGINT. Files in /tmp make it fail: start-delay
 // makes a start wait for SIGINT, start-fails creates a session and then fails
-// without reporting it, and stop-fails fails stops.
+// without reporting it, stop-fails fails stops, and stop-fails-in-launcher
+// fails stops while the launcher runs.
 const startLauncher = async (
   id: string,
   scripts: Record<string, string>,
@@ -199,6 +200,9 @@ case "$1" in
     echo "{\\"id\\":\\"$id\\",\\"remoteConfig\\":{\\"previewApiUrl\\":\\"https://preview.example.com/$id\\"}}" ;;
   simulator:stop)
     if [ -e /tmp/stop-fails ]; then echo "network error" >&2; exit 1; fi
+    if [ -e /tmp/stop-fails-in-launcher ] && pgrep -f 'simulator-launcher[.]js$' > /dev/null; then
+      echo "network error" >&2; exit 1
+    fi
     rm -f "/tmp/live/$3" ;;
   simulator:list)
     printf '{"sessions":[%s]}' "$(ls /tmp/live | sed 's/.*/{"id":"&"}/' | paste -sd,)" ;;
@@ -606,13 +610,11 @@ fi
       unviewed: true,
     });
 
-    // Stopping the workspace when the launcher is gone stops the session in
-    // the state file and the untracked ones.
-    await run(id, "pkill -f simulator-launcher.js");
-    await run(
-      id,
-      `echo '{"id":"sess-9","previewUrl":"https://preview.example.com/"}' > ${launcherState} && touch /tmp/live/sess-9 /tmp/live/orphan-2`,
-    );
+    // When the launcher cannot stop its sessions as the workspace stops,
+    // stop-all stops the tracked and untracked ones itself.
+    await run(id, "touch /tmp/stop-fails-in-launcher /tmp/live/orphan-2");
+    await launcher.post("start");
+    await launcher.waitForSession("ready");
     expect((await launcher.stopWorkspace()).exitCode).toBe(0);
     expect(await launcher.liveSessions()).toEqual([]);
     expect((await run(id, `test -e ${launcherState}`)).exitCode).toBe(1);
@@ -673,7 +675,7 @@ fi
     expect((await run(id, "pgrep -f simulator-launcher.js")).exitCode).toBe(1);
   });
 
-  test("start-script-waits-for-dependencies", async () => {
+  test("start-script-skips-metro-without-dependencies", async () => {
     const { id, scripts } = await setup({ start_metro: "true" });
     await install(id, scripts);
     await execContainer(id, [
