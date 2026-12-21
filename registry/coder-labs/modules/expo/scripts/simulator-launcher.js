@@ -2,11 +2,12 @@
 // Expo Simulators session that loads the project in Expo Go, then embeds the
 // session's live preview in the page. A running session is reused.
 //
-// Sessions cost simulator minutes, so the launcher stops a session when no page
-// has shown it for UNVIEWED_TIMEOUT_MINUTES, and stops sessions of this
-// workspace it no longer tracks when it starts. `node simulator-launcher.js
-// stop-all` stops every session of this workspace and exits; the module runs
-// it when the workspace stops.
+// Sessions cost simulator minutes, so a monitor loop stops a session when no
+// page has shown it for UNVIEWED_TIMEOUT_MINUTES, notices sessions that ended
+// on their own, and stops sessions tagged with this workspace that the
+// launcher does not track. `node simulator-launcher.js stop-all` stops every
+// session of this workspace, including one that is still starting; the module
+// runs it when the workspace stops.
 "use strict";
 
 const fs = require("node:fs");
@@ -22,6 +23,7 @@ const config = {
   maxDurationMinutes: process.env.MAX_DURATION_MINUTES || "",
   maxIdleMinutes: process.env.MAX_IDLE_MINUTES || "",
   unviewedTimeoutMs: Number(process.env.UNVIEWED_TIMEOUT_MINUTES || 0) * 60000,
+  monitorIntervalMs: Number(process.env.MONITOR_INTERVAL_SECONDS || 60) * 1000,
   // Marks this workspace's sessions so they can be found after the launcher
   // loses its state.
   workspaceTag: process.env.CODER_WORKSPACE_ID
@@ -30,6 +32,7 @@ const config = {
 };
 const helper = path.join(config.moduleDir, "bin", "coder-expo");
 const stateDir = path.join(config.moduleDir, "simulators");
+const pidPath = path.join(config.moduleDir, "simulator-launcher.pid");
 const childEnv = {
   ...process.env,
   PATH: [
@@ -43,26 +46,41 @@ const activeStatuses = ["new", "queued", "starting", "in-progress"];
 
 const log = (...args) => console.log(new Date().toISOString(), ...args);
 
-const run = (command, args) =>
+const run = (command, args, options = {}) =>
   new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       command,
       args,
       {
         cwd: config.projectDir,
         env: childEnv,
         maxBuffer: 16 * 1024 * 1024,
-        timeout: 15 * 60 * 1000,
+        timeout: options.timeout ?? 5 * 60 * 1000,
+        killSignal: options.killSignal ?? "SIGTERM",
       },
       (error, stdout, stderr) =>
-        resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr) }),
+        resolve({
+          ok: !error,
+          stdout: String(stdout),
+          stderr: [String(stderr), error && !stderr ? error.message : ""]
+            .filter(Boolean)
+            .join("\n"),
+        }),
     );
+    options.onSpawn?.(child);
   });
 
 const tail = (text, lines = 15) =>
   text.trim().split("\n").slice(-lines).join("\n");
 
-// Per platform: { status: "idle" | "starting" | "ready" | "error", ... }.
+// Per platform, one of:
+//   { status: "idle", stopped?, ended?, unviewed? }
+//   { status: "starting", startedAt, child?, cancelled? }
+//   { status: "ready", id, previewUrl, sessionUrl, startedAt, stopError? }
+//   { status: "stopping", id }
+//   { status: "error", error, details }
+// Operations replace the object instead of mutating it, and only publish a
+// result when the object they began with is still current.
 const sessions = {};
 const statePath = (platform) => path.join(stateDir, `${platform}.json`);
 
@@ -87,9 +105,21 @@ const saveState = (platform, session) => {
 const clearState = (platform) =>
   fs.rmSync(statePath(platform), { force: true });
 
-// Lists sessions that have not ended, or returns null when EAS cannot be asked.
-const listActive = async (filters) => {
-  const args = ["simulator:list", "--json", "--limit", "50", ...filters];
+for (const platform of config.platforms)
+  sessions[platform] = loadState(platform);
+
+// Replaces the platform's session only if `from` is still current.
+const settle = (platform, from, next) => {
+  if (sessions[platform] !== from) return false;
+  sessions[platform] = next;
+  return true;
+};
+
+// Lists this workspace's sessions that have not ended, or returns null when
+// EAS cannot be asked.
+const listActive = async () => {
+  const args = ["simulator:list", "--json", "--limit", "50"];
+  args.push("--tag", config.workspaceTag || "coder");
   for (const status of activeStatuses) args.push("--status", status);
   const result = await run("eas", args);
   if (!result.ok) return null;
@@ -100,35 +130,20 @@ const listActive = async (filters) => {
   }
 };
 
-// Asks EAS whether the session is still running. It may have reached its idle
-// or duration limit, or been stopped elsewhere.
-const isRunning = async (platform, id) => {
-  const active = await listActive(["--platform", platform]);
-  return active ? active.some((s) => s.id === id) : true;
+const stopSession = async (id) => {
+  const result = await run("eas", [
+    "simulator:stop",
+    "--id",
+    id,
+    "--non-interactive",
+  ]);
+  if (!result.ok)
+    log(`could not stop session ${id}: ${tail(result.stderr, 3)}`);
+  return result;
 };
 
-const stopSession = (id) =>
-  run("eas", ["simulator:stop", "--id", id, "--non-interactive"]);
-
-// Stops sessions tagged with this workspace that no state file tracks, such as
-// sessions whose state was lost with the workspace's home directory.
-const stopUntracked = async () => {
-  if (!config.workspaceTag) return;
-  const tracked = new Set(
-    config.platforms.map((p) => loadState(p).id).filter(Boolean),
-  );
-  const active = await listActive(["--tag", config.workspaceTag]);
-  for (const session of active || []) {
-    if (tracked.has(session.id)) continue;
-    log(`stopping untracked session ${session.id}`);
-    await stopSession(session.id);
-  }
-};
-
-const fail = (platform, message, details = "") => {
-  log(`${platform}: ${message}`);
-  sessions[platform] = { status: "error", error: message, details };
-};
+const busy = (platform) =>
+  ["starting", "stopping"].includes(sessions[platform]?.status);
 
 // Simulators run in Expo's cloud, so they load the app from Metro's public URL.
 const preflight = async () => {
@@ -150,17 +165,26 @@ const preflight = async () => {
   return `Simulators load the app from ${url}, but it is not reachable without signing in to Coder. Set share = "public" on the expo module, or use metro_connection = "tunnel".`;
 };
 
+let shuttingDown = false;
+
 const start = async (platform, origin) => {
-  sessions[platform] = {
-    status: "starting",
-    startedAt: new Date().toISOString(),
+  const session = { status: "starting", startedAt: new Date().toISOString() };
+  sessions[platform] = session;
+  const stopped = { status: "idle", stopped: true };
+  const fail = (error, details = "") => {
+    log(`${platform}: ${error}`);
+    return settle(platform, session, { status: "error", error, details });
   };
   log(`${platform}: starting a session`);
 
   const problem = await preflight();
-  if (problem) return fail(platform, problem);
+  if (session.cancelled) return settle(platform, session, stopped);
+  if (problem) return fail(problem);
 
+  // eas writes the session token to .env.eas-simulator in the project.
+  await run(helper, ["exclude-env", config.projectDir]);
   const openUrl = (await run(helper, ["expo-go-url"])).stdout.trim();
+  if (session.cancelled) return settle(platform, session, stopped);
   const args = [
     "simulator:start",
     "--platform",
@@ -183,69 +207,90 @@ const start = async (platform, origin) => {
   if (config.maxIdleMinutes)
     args.push("--max-idle-time-minutes", config.maxIdleMinutes);
 
-  const result = await run("eas", args);
+  // On SIGINT, eas stops the session it created before it exits, so both
+  // cancelling and the timeout use it. Time in the queue has no limit in eas.
+  const result = await run("eas", args, {
+    timeout: 30 * 60 * 1000,
+    killSignal: "SIGINT",
+    onSpawn: (child) => (session.child = child),
+  });
+  session.child = null;
   let output;
   try {
     output = JSON.parse(result.stdout);
   } catch {}
+  const id = output?.id;
   const previewUrl = output?.remoteConfig?.previewApiUrl;
-  if (!result.ok || !output?.id || !previewUrl) {
+
+  if (id && (session.cancelled || !previewUrl)) {
+    log(`${platform}: stopping session ${id}, which cannot be shown`);
+    if (!(await stopSession(id)).ok) needsSweep = true;
+  }
+  if (session.cancelled) {
+    log(`${platform}: start cancelled`);
+    return settle(platform, session, stopped);
+  }
+  if (!result.ok || !id || !previewUrl) {
     return fail(
-      platform,
       "Expo Simulators could not start a session.",
       tail(result.stderr),
     );
   }
-  sessions[platform] = {
+  const ready = {
     status: "ready",
-    id: output.id,
+    id,
     previewUrl,
     sessionUrl: output.deviceRunSessionUrl,
-    startedAt: sessions[platform].startedAt,
-    checkedAt: Date.now(),
+    startedAt: session.startedAt,
   };
-  saveState(platform, sessions[platform]);
-  log(`${platform}: session ${output.id} is ready`);
+  saveState(platform, ready);
+  settle(platform, session, ready);
+  log(`${platform}: session ${id} is ready`);
 };
 
-// Returns the current session, after checking with EAS at most every 15s that
-// a ready session is still running.
-const current = async (platform) => {
-  sessions[platform] ??= loadState(platform);
-  const session = sessions[platform];
-  if (
-    session.status === "ready" &&
-    Date.now() - (session.checkedAt || 0) > 15000
-  ) {
-    session.checkedAt = Date.now();
-    if (!(await isRunning(platform, session.id))) {
-      log(`${platform}: session ${session.id} has ended`);
-      clearState(platform);
-      sessions[platform] = { status: "idle", ended: true };
-    }
-  }
-  return sessions[platform];
-};
-
+// Stops the platform's session. A session that is still starting is cancelled.
+// When EAS does not confirm the stop, the session stays tracked, so the next
+// stop request or the monitor retries.
 const stop = async (platform, reason = {}) => {
-  const session = await current(platform);
-  if (session.id) {
-    log(`${platform}: stopping session ${session.id}`);
-    await stopSession(session.id);
+  const session = sessions[platform];
+  if (session.status === "starting") {
+    if (!session.cancelled) log(`${platform}: cancelling the start`);
+    session.cancelled = true;
+    session.child?.kill("SIGINT");
+    return;
   }
-  clearState(platform);
-  sessions[platform] = { status: "idle", stopped: true, ...reason };
+  if (session.status !== "ready") {
+    if (session.status !== "stopping")
+      settle(platform, session, { status: "idle", stopped: true, ...reason });
+    return;
+  }
+  const stopping = { status: "stopping", id: session.id };
+  sessions[platform] = stopping;
+  log(`${platform}: stopping session ${session.id}`);
+  const result = await stopSession(session.id);
+  if (result.ok) {
+    clearState(platform);
+    settle(platform, stopping, { status: "idle", stopped: true, ...reason });
+  } else {
+    settle(platform, stopping, {
+      ...session,
+      stopError: tail(result.stderr, 3) || "eas simulator:stop failed",
+    });
+  }
 };
 
-// The page asks for the session every 30s or less while it is open, so a
-// session nobody asked about for the timeout has no page showing it.
+// The page asks for the session every 30s or less while it is open.
 const launchedAt = Date.now();
 const viewedAt = {};
-const stopUnviewed = async () => {
+// Whether to look for untracked sessions: at launch, after a failed stop, and
+// until a look succeeds.
+let needsSweep = true;
+
+const monitor = async () => {
   for (const platform of config.platforms) {
-    sessions[platform] ??= loadState(platform);
     const unviewedFor = Date.now() - (viewedAt[platform] ?? launchedAt);
     if (
+      config.unviewedTimeoutMs > 0 &&
       sessions[platform].status === "ready" &&
       unviewedFor > config.unviewedTimeoutMs
     ) {
@@ -255,6 +300,49 @@ const stopUnviewed = async () => {
       await stop(platform, { unviewed: true });
     }
   }
+
+  const tracked = () =>
+    config.platforms.filter((p) => sessions[p].status === "ready");
+  if (!tracked().length && !needsSweep) return;
+  const before = Object.fromEntries(
+    config.platforms.map((p) => [p, sessions[p]]),
+  );
+  const active = await listActive();
+  if (!active) return; // Try again on the next run.
+  const activeIds = new Set(active.map((s) => s.id));
+
+  // Sessions that reached their idle or duration limit, or were stopped
+  // elsewhere.
+  for (const platform of tracked()) {
+    const session = sessions[platform];
+    if (session !== before[platform] || activeIds.has(session.id)) continue;
+    log(`${platform}: session ${session.id} has ended`);
+    clearState(platform);
+    settle(platform, session, { status: "idle", ended: true });
+  }
+
+  if (!config.workspaceTag) {
+    needsSweep = false;
+    return;
+  }
+  // A session that is starting or stopping may be listed but not tracked yet.
+  if (config.platforms.some(busy)) return;
+  const trackedIds = new Set(config.platforms.map((p) => sessions[p].id));
+  let ok = true;
+  for (const session of active) {
+    if (trackedIds.has(session.id)) continue;
+    log(`stopping untracked session ${session.id}`);
+    ok = (await stopSession(session.id)).ok && ok;
+  }
+  needsSweep = !ok;
+};
+
+let monitoring = null;
+const runMonitor = () => {
+  monitoring ??= monitor()
+    .catch((err) => log(`monitor failed: ${err}`))
+    .finally(() => (monitoring = null));
+  return monitoring;
 };
 
 const readJSON = (req) =>
@@ -278,45 +366,42 @@ const sendJSON = (res, status, value) => {
   res.end(JSON.stringify(value));
 };
 
-const publicView = (session) => {
-  const {
-    status,
-    previewUrl,
-    sessionUrl,
-    startedAt,
-    error,
-    details,
-    ended,
-    stopped,
-    unviewed,
-  } = session;
-  return {
-    status,
-    previewUrl,
-    sessionUrl,
-    startedAt,
-    error,
-    details,
-    ended,
-    stopped,
-    unviewed,
-  };
-};
+const publicView = (session) => ({
+  status:
+    session.status === "starting" && session.cancelled
+      ? "stopping"
+      : session.status,
+  previewUrl: session.previewUrl,
+  startedAt: session.startedAt,
+  error: session.error,
+  details: session.details,
+  stopError: session.stopError,
+  ended: session.ended,
+  stopped: session.stopped,
+  unviewed: session.unviewed,
+});
 
 const handleAPI = async (req, res, url) => {
+  // The preview URL carries a token that controls the device, and starting a
+  // session costs simulator minutes, so only this page may use the API.
+  // Browsers send Sec-Fetch-Site; other apps of the same Coder user are
+  // "same-site", which Coder's CORS rules would otherwise let through.
+  const fetchSite = req.headers["sec-fetch-site"];
+  if (fetchSite && fetchSite !== "same-origin") {
+    return sendJSON(res, 403, { error: "cross-origin request" });
+  }
   const platform = url.searchParams.get("platform");
   if (!config.platforms.includes(platform))
     return sendJSON(res, 404, { error: "unknown platform" });
   viewedAt[platform] = Date.now();
 
   if (req.method === "GET" && url.pathname === "/api/session") {
-    return sendJSON(res, 200, publicView(await current(platform)));
+    return sendJSON(res, 200, publicView(sessions[platform]));
   }
   if (req.method !== "POST")
     return sendJSON(res, 405, { error: "method not allowed" });
 
-  // Starting a session costs simulator minutes, so only accept JSON requests
-  // from this page. Cross-site forms cannot send JSON without a preflight.
+  // Cross-site forms cannot send JSON without a CORS preflight.
   if (!String(req.headers["content-type"]).startsWith("application/json")) {
     return sendJSON(res, 415, { error: "expected application/json" });
   }
@@ -330,11 +415,19 @@ const handleAPI = async (req, res, url) => {
   }
 
   if (url.pathname === "/api/start") {
-    const session = await current(platform);
-    if (session.status !== "starting" && session.status !== "ready") {
-      start(platform, origin).catch((err) =>
-        fail(platform, "The launcher failed to start a session.", String(err)),
-      );
+    if (shuttingDown) {
+      return sendJSON(res, 503, { error: "the workspace is stopping" });
+    }
+    const status = sessions[platform].status;
+    if (status === "idle" || status === "error") {
+      start(platform, origin).catch((err) => {
+        log(`${platform}: start failed: ${err}`);
+        sessions[platform] = {
+          status: "error",
+          error: "The launcher failed to start a session.",
+          details: String(err),
+        };
+      });
     }
     return sendJSON(res, 202, publicView(sessions[platform]));
   }
@@ -357,8 +450,10 @@ const page = (platform) => `<!doctype html>
   header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid #26262b; }
   header h1 { font-size: 15px; margin: 0; font-weight: 600; }
   #status { color: #9a9aa3; font-size: 13px; flex: 1; }
-  button, a.button { background: #1f1f24; color: inherit; border: 1px solid #34343b; border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; text-decoration: none; }
-  button:hover, a.button:hover { background: #2a2a31; }
+  button { background: #1f1f24; color: inherit; border: 1px solid #34343b; border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; }
+  button:hover { background: #2a2a31; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  a.button { color: inherit; }
   main { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
   iframe { width: 100%; height: 100%; border: 0; }
   .message { max-width: 640px; padding: 24px; text-align: center; line-height: 1.5; }
@@ -370,7 +465,6 @@ const page = (platform) => `<!doctype html>
 <header>
   <h1 id="title"></h1>
   <span id="status"></span>
-  <a id="open" class="button hidden" target="_blank" rel="noopener">Open in new tab</a>
   <button id="restart" class="hidden">Restart</button>
   <button id="stop" class="hidden">Stop</button>
 </header>
@@ -378,11 +472,13 @@ const page = (platform) => `<!doctype html>
 <script>
   const names = ${JSON.stringify(platformNames)};
   const platforms = ${JSON.stringify(config.platforms)};
+  const unviewedMinutes = ${JSON.stringify(config.unviewedTimeoutMs / 60000)};
   const platform = new URLSearchParams(location.search).get("platform");
   const $ = (id) => document.getElementById(id);
   const main = $("main");
   let shown = null;
   let timer = null;
+  let pending = false;
 
   const api = (action, method = "POST") =>
     fetch("api/" + action + "?platform=" + encodeURIComponent(platform), {
@@ -403,10 +499,11 @@ const page = (platform) => `<!doctype html>
     const ready = session.status === "ready";
     $("stop").classList.toggle("hidden", !ready && session.status !== "starting");
     $("restart").classList.toggle("hidden", !ready);
-    $("open").classList.toggle("hidden", !ready);
+    $("stop").disabled = $("restart").disabled = pending;
     if (ready) {
-      $("status").textContent = "Running in Expo Simulators. The app loads from Metro in this workspace.";
-      $("open").href = session.previewUrl;
+      $("status").textContent = session.stopError
+        ? "Expo Simulators did not confirm the stop: " + session.stopError
+        : "Running in Expo Simulators. The session stops " + unviewedMinutes + " minutes after you close this page.";
       if (shown !== session.previewUrl) {
         main.innerHTML = "";
         const frame = document.createElement("iframe");
@@ -420,6 +517,10 @@ const page = (platform) => `<!doctype html>
       const seconds = Math.round((Date.now() - Date.parse(session.startedAt)) / 1000);
       $("status").textContent = "Starting...";
       message("<p>Starting " + names[platform] + " in Expo Simulators and opening the app in Expo Go.</p><p>This usually takes under a minute. " + seconds + "s</p>");
+      timer = setTimeout(refresh, 2000);
+    } else if (session.status === "stopping") {
+      $("status").textContent = "Stopping...";
+      message("<p>Stopping the session.</p>");
       timer = setTimeout(refresh, 2000);
     } else if (session.status === "error") {
       $("status").textContent = "Could not start";
@@ -435,10 +536,22 @@ const page = (platform) => `<!doctype html>
     }
   };
 
+  const act = (label, action) => {
+    if (pending) return;
+    pending = true;
+    $("status").textContent = label;
+    $("stop").disabled = $("restart").disabled = true;
+    action()
+      .then(render, () => (timer = setTimeout(refresh, 2000)))
+      .finally(() => {
+        pending = false;
+        $("stop").disabled = $("restart").disabled = false;
+      });
+  };
   const refresh = () => api("session", "GET").then(render).catch(() => (timer = setTimeout(refresh, 5000)));
-  const begin = () => api("start").then(render);
-  $("stop").onclick = () => { $("status").textContent = "Stopping..."; api("stop").then(render); };
-  $("restart").onclick = () => { $("status").textContent = "Restarting..."; api("stop").then(begin); };
+  const begin = () => act("Starting...", () => api("start"));
+  $("stop").onclick = () => act("Stopping...", () => api("stop"));
+  $("restart").onclick = () => act("Restarting...", () => api("stop").then((s) => (s.status === "idle" ? api("start") : s)));
 
   if (!platforms.includes(platform)) {
     $("title").textContent = "Expo Simulators";
@@ -446,7 +559,13 @@ const page = (platform) => `<!doctype html>
   } else {
     $("title").textContent = names[platform];
     document.title = names[platform];
-    api("session", "GET").then((session) => (session.status === "idle" && !session.stopped ? begin() : render(session)));
+    // Opening the app starts a session. Reloading or restoring the page does
+    // not, so a session that ended or was stopped stays stopped.
+    const navigation = performance.getEntriesByType("navigation")[0];
+    const opened = !navigation || navigation.type === "navigate";
+    api("session", "GET").then((session) =>
+      opened && session.status === "idle" && !session.stopped && !session.ended ? begin() : render(session),
+    );
   }
 </script>
 </body>
@@ -454,7 +573,12 @@ const page = (platform) => `<!doctype html>
 `;
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, "http://localhost");
+  let url;
+  try {
+    url = new URL(req.url, "http://localhost");
+  } catch {
+    return sendJSON(res, 400, { error: "invalid URL" });
+  }
   if (url.pathname === "/healthz") return sendJSON(res, 200, { ok: true });
   if (url.pathname.startsWith("/api/")) {
     return handleAPI(req, res, url).catch((err) =>
@@ -464,46 +588,96 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
+    // Framing would let another page start sessions with the owner's cookies.
+    "content-security-policy": "frame-ancestors 'none'",
+    "x-frame-options": "DENY",
   });
   res.end(page(url.searchParams.get("platform")));
 });
 
-// Stops every session of this workspace, for when the workspace stops.
-const stopAll = async () => {
+// Stops every session, cancelling starts in progress, then exits. Runs on
+// SIGTERM, which `stop-all` sends when the workspace stops.
+const shutdown = async () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  log("stopping all sessions");
+  server.close();
+  await Promise.all(config.platforms.map((p) => stop(p)));
+  const deadline = Date.now() + 25000;
+  while (config.platforms.some(busy) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
   await Promise.all(
-    config.platforms.map(async (platform) => {
-      const { id } = loadState(platform);
-      if (!id) return;
-      log(`${platform}: stopping session ${id}`);
-      await stopSession(id);
-      clearState(platform);
-    }),
+    config.platforms
+      .filter((p) => sessions[p].status === "ready")
+      .map((p) => stop(p)),
   );
-  await stopUntracked();
+  await monitoring;
+  needsSweep = true;
+  await monitor().catch((err) => log(`final sweep failed: ${err}`));
+  if (!config.platforms.some((p) => sessions[p].status === "ready")) {
+    fs.rmSync(pidPath, { force: true });
+  }
+  process.exit(0);
+};
+
+const isLauncher = (pid) => {
+  try {
+    return fs
+      .readFileSync(`/proc/${pid}/cmdline`, "utf8")
+      .includes("simulator-launcher.js");
+  } catch {
+    return false;
+  }
+};
+
+const readPid = () => {
+  try {
+    return Number(fs.readFileSync(pidPath, "utf8").trim()) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+// Asks the running launcher to stop its sessions, so a start in progress is
+// cancelled too. When no launcher runs, or it did not finish, stops the
+// sessions in the state files and the untracked ones here.
+const stopAll = async () => {
+  const pid = readPid();
+  if (pid && pid !== process.pid && isLauncher(pid)) {
+    process.kill(pid, "SIGTERM");
+    // The stop script has 60s, and the launcher waits up to 25s for starts.
+    const deadline = Date.now() + 40000;
+    while (isLauncher(pid) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    if (!fs.existsSync(pidPath)) return;
+  }
+  for (const platform of config.platforms) {
+    sessions[platform] = loadState(platform);
+    const { id } = sessions[platform];
+    if (id && (await stopSession(id)).ok) {
+      clearState(platform);
+      sessions[platform] = { status: "idle" };
+    }
+  }
+  needsSweep = true;
+  await monitor();
 };
 
 if (process.argv[2] === "stop-all") {
-  stopAll().then(() => process.exit(0));
+  stopAll()
+    .catch((err) => log(`stop-all failed: ${err}`))
+    .finally(() => process.exit(0));
 } else {
   server.listen(config.port, "127.0.0.1", () => {
+    fs.writeFileSync(pidPath, String(process.pid));
     log(
       `simulator launcher listening on 127.0.0.1:${config.port} for ${config.platforms.join(", ")}`,
     );
-    stopUntracked().catch((err) =>
-      log(`could not stop untracked sessions: ${err}`),
-    );
-    if (config.unviewedTimeoutMs > 0) {
-      let sweeping = false;
-      setInterval(
-        () => {
-          if (sweeping) return;
-          sweeping = true;
-          stopUnviewed()
-            .catch((err) => log(`could not stop unviewed sessions: ${err}`))
-            .finally(() => (sweeping = false));
-        },
-        Math.min(15000, config.unviewedTimeoutMs / 4),
-      );
-    }
+    runMonitor();
+    setInterval(runMonitor, config.monitorIntervalMs);
   });
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 }

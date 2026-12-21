@@ -211,11 +211,16 @@ print_env() {
 }
 
 # eas-cli writes the Expo Simulators session token to .env.eas-simulator in the
-# project. Keep it out of commits without touching the tracked .gitignore.
+# project. Keep it out of commits without touching the tracked .gitignore. Works
+# when the project is inside a larger repository or a git worktree.
 exclude_simulator_env() {
-  local dir="$1"
-  [ -d "$${dir}/.git" ] || return 0
-  local exclude="$${dir}/.git/info/exclude"
+  local dir="$1" exclude
+  command -v git > /dev/null 2>&1 || return 0
+  exclude=$(git -C "$${dir}" rev-parse --git-path info/exclude 2> /dev/null) || return 0
+  case "$${exclude}" in
+    /*) ;;
+    *) exclude="$${dir}/$${exclude}" ;;
+  esac
   mkdir -p "$(dirname "$${exclude}")"
   if ! grep -qxF ".env.eas-simulator" "$${exclude}" 2> /dev/null; then
     echo ".env.eas-simulator" >> "$${exclude}"
@@ -257,6 +262,7 @@ case "$${command}" in
   dev-client-url) dev_client_url "$@" ;;
   env) print_env ;;
   status) metro_running ;;
+  exclude-env) exclude_simulator_env "$${1:-$(project_dir)}" ;;
   -h | --help | help | "") usage ;;
   *)
     usage >&2

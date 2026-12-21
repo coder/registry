@@ -153,6 +153,96 @@ const startFakeMetro = async (id: string, origin: string, port = 8081) => {
   throw new Error("fake Metro did not start");
 };
 
+const launcherState = `${home}/.coder-modules/coder-labs/expo/simulators/ios.json`;
+
+// Installs the module with an eas stub and runs the simulator launcher with a
+// fake Metro. The stub's start waits for SIGINT while /tmp/start-delay exists,
+// its stop fails while /tmp/stop-fails exists, and `listCase` answers
+// simulator:list.
+const startLauncher = async (
+  id: string,
+  scripts: Record<string, string>,
+  listCase: string,
+) => {
+  await install(id, scripts);
+  await execContainer(id, [
+    "bash",
+    "-c",
+    `mkdir -p ${projectDir} && echo '{}' > ${projectDir}/package.json`,
+  ]);
+  await writeExecutable({
+    containerId: id,
+    filePath: `${home}/.coder-modules/coder-labs/expo/npm-global/bin/eas`,
+    content: `#!/usr/bin/env bash
+echo "$*" >> /tmp/eas-calls
+case "$1" in
+  simulator:start)
+    if [ -e /tmp/start-delay ]; then
+      trap 'kill $!; echo "start cancelled" >> /tmp/eas-calls; exit 130' INT
+      sleep 60 & wait $!
+    fi
+    touch /tmp/sess-1
+    echo '{"id":"sess-1","remoteConfig":{"previewApiUrl":"https://preview.example.com/"}}' ;;
+  simulator:stop)
+    if [ -e /tmp/stop-fails ]; then echo "network error" >&2; exit 1; fi ;;
+  ${listCase}
+esac
+`,
+  });
+  await startFakeMetro(id, "http://127.0.0.1:8081");
+  const env = { CODER_WORKSPACE_ID: "ws-1", VSCODE_PROXY_URI: proxyURI };
+  // A short timeout and monitor interval keep the tests fast. The module
+  // allows a timeout of 2 minutes or more.
+  await run(
+    id,
+    `LAUNCHER_PORT=19080 PROJECT_DIR=${projectDir} MODULE_DIR=${home}/.coder-modules/coder-labs/expo PLATFORMS=ios UNVIEWED_TIMEOUT_MINUTES=0.05 MONITOR_INTERVAL_SECONDS=1 setsid nohup node ${home}/.coder-modules/coder-labs/expo/simulator-launcher.js > /tmp/launcher.log 2>&1 &`,
+    env,
+  );
+  // curl is stubbed in these containers, so requests go through Node.
+  const request = (path: string, init: RequestInit = {}) =>
+    run(
+      id,
+      `node -e 'fetch("http://127.0.0.1:19080" + process.argv[1], JSON.parse(process.argv[2])).then(async (r) => { console.log(await r.text()); process.exit(r.ok ? 0 : 1); }, () => process.exit(2))' '${path}' '${JSON.stringify(init)}'`,
+    );
+  const calls = () => readFileContainer(id, "/tmp/eas-calls");
+  const waitFor = async (check: () => Promise<boolean>, what: string) => {
+    for (let i = 0; i < 100; i++) {
+      if (await check()) return;
+      await Bun.sleep(200);
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  const session = async () =>
+    JSON.parse((await request("/api/session?platform=ios")).stdout);
+  await waitFor(
+    async () => (await request("/healthz")).exitCode === 0,
+    "the launcher",
+  );
+  return {
+    request,
+    calls,
+    session,
+    post: (action: string) =>
+      request(`/api/${action}?platform=ios`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ origin: "https://ios.example.com" }),
+      }),
+    waitForCall: (call: string) =>
+      waitFor(async () => (await calls()).includes(call), call),
+    waitForSession: (status: string) =>
+      waitFor(async () => (await session()).status === status, status),
+    stopWorkspace: async () => {
+      await writeExecutable({
+        containerId: id,
+        filePath: "/tmp/stop.sh",
+        content: scripts["Expo: Stop Simulators"],
+      });
+      return run(id, "/tmp/stop.sh", env);
+    },
+  };
+};
+
 setDefaultTimeout(90 * 1000);
 
 describe("expo", () => {
@@ -162,7 +252,7 @@ describe("expo", () => {
 
   test("install-sets-up-helper-eas-and-skills", async () => {
     const { id, scripts } = await setup();
-    await execContainer(id, ["bash", "-c", `mkdir -p ${projectDir}/.git`]);
+    await execContainer(id, ["bash", "-c", `git init -q ${projectDir}`]);
     const log = await install(id, scripts);
 
     expect(log).toContain(`Installed ${helper}`);
@@ -296,7 +386,7 @@ describe("expo", () => {
     await execContainer(id, [
       "bash",
       "-c",
-      `mkdir -p ${projectDir}/.git && echo '{}' > ${projectDir}/package.json`,
+      `git init -q ${projectDir} && echo '{}' > ${projectDir}/package.json`,
     ]);
     await writeExecutable({
       containerId: id,
@@ -319,6 +409,15 @@ echo "pwd=$PWD args=$* proxy=$EXPO_PACKAGER_PROXY_URL" > /tmp/npx-call
       `${projectDir}/.git/info/exclude`,
     );
     expect(exclude).toContain(".env.eas-simulator");
+
+    // A project inside a larger repository uses the repository's exclude file.
+    await run(
+      id,
+      `git init -q /tmp/mono && mkdir -p /tmp/mono/apps/mobile && ${helper} exclude-env /tmp/mono/apps/mobile`,
+    );
+    expect(
+      await readFileContainer(id, "/tmp/mono/.git/info/exclude"),
+    ).toContain(".env.eas-simulator");
   });
 
   test("connect-starts-metro-or-shows-qr-and-log", async () => {
@@ -456,103 +555,94 @@ fi
 
   test("simulator-sessions-stop-when-nobody-uses-them", async () => {
     const { id, scripts } = await setup({ simulators: '["ios"]' });
-    await install(id, scripts);
-    await execContainer(id, [
-      "bash",
-      "-c",
-      `mkdir -p ${projectDir} && echo '{}' > ${projectDir}/package.json`,
-    ]);
-    // eas stub: lists an untracked session that a lost state file left
-    // running, and starts sess-1.
-    await writeExecutable({
-      containerId: id,
-      filePath: `${home}/.coder-modules/coder-labs/expo/npm-global/bin/eas`,
-      content: `#!/usr/bin/env bash
-echo "$*" >> /tmp/eas-calls
-case "$1" in
-  simulator:start)
-    touch /tmp/sess-1
-    echo '{"id":"sess-1","remoteConfig":{"previewApiUrl":"https://preview.example.com/"}}' ;;
-  simulator:list)
-    if [ -e /tmp/sess-1 ]; then echo '{"sessions":[{"id":"orphan-1"},{"id":"sess-1"}]}'
-    else echo '{"sessions":[{"id":"orphan-1"}]}'; fi ;;
-esac
-`,
-    });
-    await startFakeMetro(id, "http://127.0.0.1:8081");
-    const env = {
-      CODER_WORKSPACE_ID: "ws-1",
-      VSCODE_PROXY_URI: proxyURI,
-    };
-    // A short timeout keeps the test fast. The module allows 2 minutes or more.
-    await run(
+    const launcher = await startLauncher(
       id,
-      `LAUNCHER_PORT=19080 PROJECT_DIR=${projectDir} MODULE_DIR=${home}/.coder-modules/coder-labs/expo PLATFORMS=ios UNVIEWED_TIMEOUT_MINUTES=0.05 setsid nohup node ${home}/.coder-modules/coder-labs/expo/simulator-launcher.js > /tmp/launcher.log 2>&1 &`,
-      env,
+      scripts,
+      // Lists an untracked session that a lost state file left running, and
+      // sess-1 once it started.
+      `simulator:list)
+    if [ -e /tmp/sess-1 ]; then echo '{"sessions":[{"id":"orphan-1"},{"id":"sess-1"}]}'
+    else echo '{"sessions":[{"id":"orphan-1"}]}'; fi ;;`,
     );
-    const request = (path: string, init: RequestInit = {}) =>
-      run(
-        id,
-        `node -e 'fetch("http://127.0.0.1:19080" + process.argv[1], JSON.parse(process.argv[2])).then(async (r) => { console.log(await r.text()); process.exit(r.ok ? 0 : 1); }, () => process.exit(2))' '${path}' '${JSON.stringify(init)}'`,
-      );
-    const easCalls = () => readFileContainer(id, "/tmp/eas-calls");
-    const waitFor = async (check: () => Promise<boolean>, what: string) => {
-      for (let i = 0; i < 100; i++) {
-        if (await check()) return;
-        await Bun.sleep(200);
-      }
-      throw new Error(`timed out waiting for ${what}`);
-    };
 
     // On startup, the launcher stops sessions of this workspace it does not
     // track.
-    await waitFor(
-      async () => (await easCalls()).includes("simulator:stop --id orphan-1"),
-      "the untracked session to stop",
-    );
-    expect(await easCalls()).toContain(
+    await launcher.waitForCall("simulator:stop --id orphan-1");
+    expect(await launcher.calls()).toContain(
       "simulator:list --json --limit 50 --tag coder-workspace-ws-1",
     );
 
     // A session that no page asks about is stopped.
-    await request("/api/start?platform=ios", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ origin: "https://ios.example.com" }),
-    });
-    await waitFor(
-      async () => (await easCalls()).includes("simulator:start"),
-      "the session to start",
-    );
-    expect(await easCalls()).toContain(
+    await launcher.post("start");
+    await launcher.waitForCall("simulator:start");
+    expect(await launcher.calls()).toContain(
       "--tag coder --tag coder-workspace-ws-1",
     );
-    await waitFor(
-      async () => (await easCalls()).includes("simulator:stop --id sess-1"),
-      "the unviewed session to stop",
-    );
-    const stopped = JSON.parse(
-      (await request("/api/session?platform=ios")).stdout,
-    );
-    expect(stopped).toMatchObject({ status: "idle", unviewed: true });
+    await launcher.waitForCall("simulator:stop --id sess-1");
+    expect(await launcher.session()).toMatchObject({
+      status: "idle",
+      unviewed: true,
+    });
 
-    // Stopping the workspace stops the tracked session and clears its state.
+    // Stopping the workspace when the launcher is gone stops the session in
+    // the state file and the untracked ones.
     await run(id, "pkill -f simulator-launcher.js; : > /tmp/eas-calls");
-    const statePath = `${home}/.coder-modules/coder-labs/expo/simulators/ios.json`;
     await run(
       id,
-      `echo '{"id":"sess-2","previewUrl":"https://preview.example.com/"}' > ${statePath}`,
+      `echo '{"id":"sess-2","previewUrl":"https://preview.example.com/"}' > ${launcherState}`,
     );
-    await writeExecutable({
-      containerId: id,
-      filePath: "/tmp/stop.sh",
-      content: scripts["Expo: Stop Simulators"],
-    });
-    expect((await run(id, "/tmp/stop.sh", env)).exitCode).toBe(0);
-    const calls = await easCalls();
+    expect((await launcher.stopWorkspace()).exitCode).toBe(0);
+    const calls = await launcher.calls();
     expect(calls).toContain("simulator:stop --id sess-2");
     expect(calls).toContain("simulator:stop --id orphan-1");
-    expect((await run(id, `test -e ${statePath}`)).exitCode).toBe(1);
+    expect((await run(id, `test -e ${launcherState}`)).exitCode).toBe(1);
+  });
+
+  test("simulator-launcher-cancels-starts-and-keeps-failed-stops", async () => {
+    const { id, scripts } = await setup({ simulators: '["ios"]' });
+    const launcher = await startLauncher(
+      id,
+      scripts,
+      `simulator:list) echo '{"sessions":[{"id":"sess-1"}]}' ;;`,
+    );
+
+    // Other apps of the same Coder user are same-site, not same-origin.
+    const crossSite = await launcher.request("/api/session?platform=ios", {
+      headers: { "sec-fetch-site": "same-site" },
+    });
+    expect(crossSite.stdout).toContain("cross-origin request");
+
+    // Stopping a session that is still starting cancels the start, and eas
+    // stops the session it created.
+    await run(id, "touch /tmp/start-delay");
+    await launcher.post("start");
+    await launcher.waitForCall("simulator:start");
+    expect((await launcher.post("stop")).stdout).toContain('"stopping"');
+    await launcher.waitForCall("start cancelled");
+    await launcher.waitForSession("idle");
+
+    // A stop that EAS does not confirm keeps the session, so it can be retried.
+    await run(id, "rm /tmp/start-delay");
+    await launcher.post("start");
+    await launcher.waitForSession("ready");
+    await run(id, "touch /tmp/stop-fails");
+    const failed = JSON.parse((await launcher.post("stop")).stdout);
+    expect(failed).toMatchObject({
+      status: "ready",
+      stopError: "network error",
+    });
+    expect((await run(id, `test -e ${launcherState}`)).exitCode).toBe(0);
+    await run(id, "rm /tmp/stop-fails");
+    expect((await launcher.post("stop")).stdout).toContain('"idle"');
+    expect((await run(id, `test -e ${launcherState}`)).exitCode).toBe(1);
+
+    // Stopping the workspace cancels a start in progress.
+    await run(id, "touch /tmp/start-delay; : > /tmp/eas-calls");
+    await launcher.post("start");
+    await launcher.waitForCall("simulator:start");
+    expect((await launcher.stopWorkspace()).exitCode).toBe(0);
+    expect(await launcher.calls()).toContain("start cancelled");
+    expect((await run(id, "pgrep -f simulator-launcher.js")).exitCode).toBe(1);
   });
 
   test("start-script-waits-for-dependencies", async () => {

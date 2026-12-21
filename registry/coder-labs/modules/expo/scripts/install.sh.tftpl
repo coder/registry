@@ -66,19 +66,31 @@ install_eas_cli() {
   fi
   local prefix
   prefix=$(npm config get prefix)
-  if [ -w "$${prefix}/lib" ] || { [ ! -e "$${prefix}/lib" ] && [ -w "$${prefix}" ]; }; then
-    echo "Installing $${package} into $${prefix}"
-    npm install "$${npm_args[@]}" "$${package}"
-  else
+  if [ ! -w "$${prefix}/lib" ] && { [ -e "$${prefix}/lib" ] || [ ! -w "$${prefix}" ]; }; then
     # The global prefix belongs to root, so install under the module directory
     # and expose the binary on PATH through the agent's script bin directory.
     prefix="$${MODULE_DIR}/npm-global"
-    echo "Installing $${package} into $${prefix}"
-    npm install "$${npm_args[@]}" --prefix "$${prefix}" "$${package}"
-    link_into_script_bin "$${prefix}/bin/eas" eas
+    npm_args+=(--prefix "$${prefix}")
   fi
-  local eas_bin
-  eas_bin=$(command -v eas || echo "$${prefix}/bin/eas")
+  local eas_bin="$${prefix}/bin/eas"
+
+  # A pinned version that is already installed, for example in a persistent
+  # home directory, needs no network access.
+  if [ -x "$${eas_bin}" ] && "$${eas_bin}" --version 2> /dev/null | grep -qF "eas-cli/$${ARG_EAS_CLI_VERSION} "; then
+    echo "$${package} is already installed in $${prefix}"
+  else
+    echo "Installing $${package} into $${prefix}"
+    if ! npm install "$${npm_args[@]}" "$${package}"; then
+      echo "WARNING: could not install $${package}." >&2
+    fi
+  fi
+  if [ ! -x "$${eas_bin}" ]; then
+    echo "WARNING: EAS CLI is not available." >&2
+    return 0
+  fi
+  if [ "$${prefix}" = "$${MODULE_DIR}/npm-global" ]; then
+    link_into_script_bin "$${eas_bin}" eas
+  fi
   echo "EAS CLI version: $("$${eas_bin}" --version)"
 }
 
@@ -123,17 +135,11 @@ install_agent_skills() {
 }
 
 # eas-cli writes the Expo Simulators session token to .env.eas-simulator in the
-# project. Keep it out of commits without touching the tracked .gitignore.
-# `coder-expo start` repeats this for projects that appear later.
+# project, so keep it out of commits. `coder-expo start` and the simulator
+# launcher repeat this for projects that appear later.
 exclude_simulator_env() {
-  if [ -z "$${ARG_WORKDIR}" ] || [ ! -d "$${ARG_WORKDIR}/.git" ]; then
-    return 0
-  fi
-  local exclude="$${ARG_WORKDIR}/.git/info/exclude"
-  mkdir -p "$(dirname "$${exclude}")"
-  if ! grep -qxF ".env.eas-simulator" "$${exclude}" 2> /dev/null; then
-    echo ".env.eas-simulator" >> "$${exclude}"
-    echo "Added .env.eas-simulator to $${exclude}"
+  if [ -n "$${ARG_WORKDIR}" ] && [ -d "$${ARG_WORKDIR}" ]; then
+    "$${BIN_DIR}/coder-expo" exclude-env "$${ARG_WORKDIR}"
   fi
 }
 

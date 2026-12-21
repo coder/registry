@@ -132,7 +132,7 @@ module "expo" {
 
 A button starts an Expo Simulators session, opens the project in Expo Go, and shows the live device in the page.
 Opening the button again returns to the running session.
-The page has **Stop**, **Restart**, and **Open in new tab** controls.
+The page has **Stop** and **Restart** controls. Reloading the page after a session stopped or ended shows a **Start** button instead of starting a new session.
 
 Sessions use the EAS plan's simulator minutes until they stop, so the module stops a session when:
 
