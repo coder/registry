@@ -161,7 +161,7 @@ set -u
 
 distro="$ID"
 distro_version="$VERSION_ID"
-codename="$VERSION_CODENAME"
+codename="$${VERSION_CODENAME:-}"
 arch="$(uname -m)"
 fedora_codename=""
 

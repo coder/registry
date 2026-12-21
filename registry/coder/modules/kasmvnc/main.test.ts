@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { readableStreamToText, spawn } from "bun";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   runTerraformApply,
   runTerraformInit,
@@ -119,6 +121,43 @@ const packageNameFor = async (
     readableStreamToText(proc.stderr),
   ]);
   return { name: stdout.trim(), exitCode: await proc.exited, stderr };
+};
+
+/**
+ * Runs the distro detection block from run.sh against the given os-release
+ * contents, under the same `set -u` the real script uses.
+ */
+const detectPlatform = async (
+  osRelease: string,
+): Promise<{ stdout: string; exitCode: number; stderr: string }> => {
+  const source = renderRunScript(
+    await readFile(`${import.meta.dir}/run.sh`, "utf8"),
+    "1.5.2",
+  );
+  const dir = await mkdtemp(join(tmpdir(), "kasmvnc-os-release-"));
+  const osReleasePath = join(dir, "os-release");
+  await writeFile(osReleasePath, osRelease);
+  try {
+    const harness = [
+      "set -eo pipefail",
+      `source "${osReleasePath}"`,
+      extractFromRunScript(
+        source,
+        /^set -u$[\s\S]*?^echo "Detected Architecture: \$arch"$/m,
+      ),
+    ].join("\n");
+    const proc = spawn(["bash", "-c", harness], {
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+    const [stdout, stderr] = await Promise.all([
+      readableStreamToText(proc.stdout),
+      readableStreamToText(proc.stderr),
+    ]);
+    return { stdout, exitCode: await proc.exited, stderr };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 };
 
 // KasmVNC has renamed its release assets twice since this module was written:
@@ -280,6 +319,28 @@ describe("Kasm VNC", async () => {
 
       expect(result.exitCode).not.toBe(0);
       expect(result.stderr).toContain("Unsupported kasm_version");
+    });
+  });
+
+  describe("distro detection", () => {
+    it("tolerates an os-release without VERSION_CODENAME", async () => {
+      const result = await detectPlatform(
+        'NAME="Oracle Linux Server"\nID="ol"\nID_LIKE="fedora"\nVERSION_ID="9.5"\n',
+      );
+
+      expect(result.stderr).toBe("");
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("Detected Distribution: oracle");
+      expect(result.stdout).toContain("Detected Version: 9");
+    });
+
+    it("reads VERSION_CODENAME when it is defined", async () => {
+      const result = await detectPlatform(
+        'NAME="Ubuntu"\nID=ubuntu\nVERSION_ID="24.04"\nVERSION_CODENAME=noble\n',
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("Detected Codename: noble");
     });
   });
 });
