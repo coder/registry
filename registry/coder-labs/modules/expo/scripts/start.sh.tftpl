@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+ARG_WORKDIR=$(echo -n '${ARG_WORKDIR}' | base64 -d)
+
+MODULE_DIR="$HOME/.coder-modules/coder-labs/expo"
+HELPER="$${MODULE_DIR}/bin/coder-expo"
+METRO_LOG="$${MODULE_DIR}/logs/metro.log"
+
+if [ -z "$${ARG_WORKDIR}" ]; then
+  echo "WARNING: start_metro is set but workdir is not, so Metro was not started." >&2
+  exit 0
+fi
+
+# A template may clone the project after the agent starts, so wait for it.
+for _ in $(seq 60); do
+  [ -f "$${ARG_WORKDIR}/package.json" ] && break
+  sleep 5
+done
+if [ ! -f "$${ARG_WORKDIR}/package.json" ]; then
+  echo "WARNING: no package.json in $${ARG_WORKDIR} after 5 minutes, so Metro was not started." >&2
+  exit 0
+fi
+if [ ! -d "$${ARG_WORKDIR}/node_modules/expo" ]; then
+  echo "WARNING: expo is not installed in $${ARG_WORKDIR}/node_modules. Install the project's dependencies, then run 'coder-expo start'." >&2
+  exit 0
+fi
+
+if "$${HELPER}" status; then
+  echo "Metro is already running."
+  exit 0
+fi
+
+mkdir -p "$(dirname "$${METRO_LOG}")"
+echo "Starting Metro in $${ARG_WORKDIR}. Logs: $${METRO_LOG}"
+# setsid detaches Metro from the script's session so it outlives the script.
+setsid nohup "$${HELPER}" start > "$${METRO_LOG}" 2>&1 < /dev/null &
+
+for _ in $(seq 60); do
+  if "$${HELPER}" status; then
+    echo "Metro is running. Devices load the app from $("$${HELPER}" url)"
+    exit 0
+  fi
+  sleep 2
+done
+echo "WARNING: Metro did not report ready within 2 minutes. See $${METRO_LOG}." >&2

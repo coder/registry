@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+# coder-expo: run Expo's Metro dev server in a Coder workspace and print the
+# URLs that devices, Expo Go and Expo Simulators use to reach it.
+# Installed by the coder-labs/expo module.
+
+set -euo pipefail
+
+METRO_PORT='${ARG_PORT}'
+APP_SLUG='${ARG_SLUG}'
+CONNECTION='${ARG_CONNECTION}'
+DEFAULT_WORKDIR=$(echo -n '${ARG_WORKDIR}' | base64 -d)
+METRO_LOG="$HOME/.coder-modules/coder-labs/expo/logs/metro.log"
+
+usage() {
+  cat << EOF
+Usage: coder-expo <command> [args]
+
+Commands:
+  start [expo start args]   Start Metro on port $${METRO_PORT} so devices can reach it ($${CONNECTION} connection).
+  connect                   Show QR codes and links for devices, then follow the Metro log.
+                            Starts Metro in the foreground when it is not running.
+  url                       Print the URL devices use to load the app from Metro.
+  expo-go-url               Print the exp:// or exps:// link that opens the app in Expo Go.
+  dev-client-url [scheme]   Print the deep link that opens the app in a development build.
+                            Reads the scheme from the app config when it is omitted.
+  env                       Print shell exports that point Expo CLI at the Coder app URL.
+  status                    Exit 0 when Metro is running.
+
+The project directory is $${DEFAULT_WORKDIR:-the current directory}.
+EOF
+}
+
+die() {
+  echo "coder-expo: $*" >&2
+  exit 1
+}
+
+require_node() {
+  command -v node > /dev/null 2>&1 || die "Node.js is required but was not found on PATH."
+}
+
+project_dir() {
+  if [ -n "$${DEFAULT_WORKDIR}" ]; then
+    echo "$${DEFAULT_WORKDIR}"
+  else
+    pwd
+  fi
+}
+
+# The Coder agent sets VSCODE_PROXY_URI to the workspace's port URL template,
+# for example https://{{port}}--main--ws--alice.apps.example.com, when the
+# deployment has a wildcard access URL. Replacing {{port}} with the app slug
+# gives the URL of the module's coder_app.
+coder_app_url() {
+  local template="$${VSCODE_PROXY_URI:-}"
+  if [ -z "$${template}" ]; then
+    die "VSCODE_PROXY_URI is not set. The Coder deployment needs a wildcard access URL for metro_connection = \"coder\"."
+  fi
+  local url="$${template//\{\{port\}\}/$${APP_SLUG}}"
+  echo "$${url%/}"
+}
+
+metro_running() {
+  require_node
+  node -e '
+    fetch(process.argv[1]).then(async (r) => {
+      const body = await r.text();
+      process.exit(body.includes("packager-status:running") ? 0 : 1);
+    }).catch(() => process.exit(1));
+  ' "http://127.0.0.1:$${METRO_PORT}/status"
+}
+
+# Reads the origin of the bundle URL from the running Metro manifest. This is
+# the address Metro advertises to devices, including Expo tunnel URLs.
+manifest_origin() {
+  require_node
+  node -e '
+    fetch(process.argv[1], {
+      headers: { "expo-platform": "ios", accept: "application/expo+json,application/json" },
+    }).then(async (r) => {
+      const manifest = await r.json();
+      const url = manifest?.launchAsset?.url;
+      if (!url) process.exit(1);
+      process.stdout.write(new URL(url).origin + "\n");
+    }).catch(() => process.exit(1));
+  ' "http://127.0.0.1:$${METRO_PORT}/"
+}
+
+metro_url() {
+  if metro_running && manifest_origin 2> /dev/null; then
+    return 0
+  fi
+  case "$${CONNECTION}" in
+    coder) coder_app_url ;;
+    local) echo "http://127.0.0.1:$${METRO_PORT}" ;;
+    tunnel) die "Metro is not running. Start it with 'coder-expo start' to get the tunnel URL." ;;
+  esac
+}
+
+expo_go_url() {
+  local url
+  url=$(metro_url)
+  case "$${url}" in
+    https://*) echo "exps://$${url#https://}" ;;
+    http://*) echo "exp://$${url#http://}" ;;
+    *) die "unexpected Metro URL: $${url}" ;;
+  esac
+}
+
+app_scheme() {
+  require_node
+  local dir
+  dir=$(project_dir)
+  (cd "$${dir}" && npx --no-install expo config --type public --json 2> /dev/null) | node -e '
+    let input = "";
+    process.stdin.on("data", (c) => (input += c));
+    process.stdin.on("end", () => {
+      try {
+        const config = JSON.parse(input);
+        const scheme = Array.isArray(config.scheme) ? config.scheme[0] : config.scheme;
+        if (!scheme) process.exit(1);
+        process.stdout.write(scheme + "\n");
+      } catch {
+        process.exit(1);
+      }
+    });
+  '
+}
+
+dev_client_url() {
+  local scheme="$${1:-}"
+  if [ -z "$${scheme}" ]; then
+    scheme=$(app_scheme) || die "could not read 'scheme' from the app config in $(project_dir). Pass it as an argument."
+  fi
+  local url
+  url=$(metro_url)
+  node -e 'process.stdout.write(`$${process.argv[1]}://expo-development-client/?url=$${encodeURIComponent(process.argv[2])}\n`)' "$${scheme}" "$${url}"
+}
+
+# Prints a terminal QR code with toqr, the encoder Expo CLI uses for the QR
+# code that `expo start` prints. toqr ships with the project's Expo CLI, so
+# this fails quietly when the project's dependencies are not installed.
+print_qr() {
+  node -e '
+    const path = require("path");
+    let toQR;
+    try {
+      const expo = path.dirname(require.resolve("expo/package.json", { paths: [process.argv[2]] }));
+      const cli = path.dirname(require.resolve("@expo/cli/package.json", { paths: [expo] }));
+      ({ toQR } = require(require.resolve("toqr", { paths: [cli] })));
+    } catch {
+      process.exit(1);
+    }
+    const data = toQR(process.argv[1]);
+    const size = Math.sqrt(data.length) | 0;
+    const dark = (row, col) => (row < size ? data[row * size + col] : 0);
+    // Each character draws two rows. Full blocks are light modules, so the
+    // code reads correctly on the dark background of the Coder terminal.
+    const chars = ["\u2588", "\u2580", "\u2584", " "];
+    let out = "\u2584".repeat(size + 2);
+    for (let row = 0; row < size; row += 2) {
+      out += "\n\u2588";
+      for (let col = 0; col < size; col++) {
+        out += chars[(dark(row, col) << 1) | dark(row + 1, col)];
+      }
+      out += "\u2588";
+    }
+    console.log(out);
+  ' "$1" "$(project_dir)" 2> /dev/null
+}
+
+# Opened from the module's dashboard button. Metro answers browsers with its
+# raw manifest, so the button opens this terminal view instead.
+connect() {
+  if ! metro_running; then
+    echo "Metro is not running. Starting the Expo dev server here. Press Ctrl+C to stop it."
+    echo
+    start_metro "$@"
+  fi
+
+  local go_url dev_url=""
+  go_url=$(expo_go_url)
+  if [ -d "$(project_dir)/node_modules/expo-dev-client" ]; then
+    dev_url=$(dev_client_url 2> /dev/null) || dev_url=""
+  fi
+
+  echo "Metro is running. Devices load the app from $(metro_url)"
+  echo
+  echo "Expo Go: scan with the iPhone Camera app or with Expo Go on Android."
+  print_qr "$${go_url}" || true
+  echo "$${go_url}"
+  if [ -n "$${dev_url}" ]; then
+    echo
+    echo "Development build: scan to open the app in your installed development build."
+    print_qr "$${dev_url}" || true
+    echo "$${dev_url}"
+  fi
+  echo
+
+  if [ -f "$${METRO_LOG}" ]; then
+    echo "Following $${METRO_LOG}. Press Ctrl+C to stop following. Metro keeps running."
+    exec tail -n 20 -F "$${METRO_LOG}"
+  fi
+  echo "Metro was started outside the module, so its log is wherever it was started."
+}
+
+print_env() {
+  if [ "$${CONNECTION}" = "coder" ]; then
+    echo "export EXPO_PACKAGER_PROXY_URL='$(coder_app_url)'"
+  fi
+}
+
+# eas-cli writes the Expo Simulators session token to .env.eas-simulator in the
+# project. Keep it out of commits without touching the tracked .gitignore.
+exclude_simulator_env() {
+  local dir="$1"
+  [ -d "$${dir}/.git" ] || return 0
+  local exclude="$${dir}/.git/info/exclude"
+  mkdir -p "$(dirname "$${exclude}")"
+  if ! grep -qxF ".env.eas-simulator" "$${exclude}" 2> /dev/null; then
+    echo ".env.eas-simulator" >> "$${exclude}"
+  fi
+}
+
+start_metro() {
+  local dir
+  dir=$(project_dir)
+  [ -f "$${dir}/package.json" ] || die "no package.json in $${dir}."
+  cd "$${dir}"
+  # The project often appears after the install script ran, for example when
+  # the template clones it, so repeat the exclusion here.
+  exclude_simulator_env "$${dir}"
+
+  local args=(--port "$${METRO_PORT}")
+  case "$${CONNECTION}" in
+    coder)
+      EXPO_PACKAGER_PROXY_URL=$(coder_app_url)
+      export EXPO_PACKAGER_PROXY_URL
+      echo "Devices load the app from $${EXPO_PACKAGER_PROXY_URL}"
+      ;;
+    tunnel)
+      args+=(--tunnel)
+      ;;
+  esac
+
+  exec npx expo start "$${args[@]}" "$@"
+}
+
+command="$${1:-}"
+[ $# -gt 0 ] && shift
+
+case "$${command}" in
+  start) start_metro "$@" ;;
+  connect) connect "$@" ;;
+  url) metro_url ;;
+  expo-go-url) expo_go_url ;;
+  dev-client-url) dev_client_url "$@" ;;
+  env) print_env ;;
+  status) metro_running ;;
+  -h | --help | help | "") usage ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

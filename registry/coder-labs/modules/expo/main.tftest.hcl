@@ -1,0 +1,161 @@
+run "defaults" {
+  command = plan
+
+  variables {
+    agent_id = "test-agent"
+  }
+
+  assert {
+    condition     = coder_app.metro.url == "http://localhost:8081"
+    error_message = "the Metro app should point at the default Metro port"
+  }
+
+  assert {
+    condition     = coder_app.metro.hidden == true
+    error_message = "Metro answers browsers with its raw manifest, so its app should be hidden"
+  }
+
+  assert {
+    condition     = coder_app.connect.command == "$HOME/.coder-modules/coder-labs/expo/bin/coder-expo connect"
+    error_message = "the Expo button should open a terminal that runs coder-expo connect"
+  }
+
+  assert {
+    condition     = coder_app.metro.subdomain == true
+    error_message = "Metro serves from the root path, so the app must use a subdomain"
+  }
+
+  assert {
+    condition     = coder_app.metro.share == "owner"
+    error_message = "the Metro app should be private by default"
+  }
+
+  assert {
+    condition     = length(coder_app.metro.healthcheck) == 0
+    error_message = "no healthcheck without start_metro, so a stopped Metro does not mark the workspace unhealthy"
+  }
+
+  assert {
+    condition     = length(coder_app.metro.icon) <= 256
+    error_message = "Coder stores app icons in a varchar(256) column, so longer icons fail the workspace build"
+  }
+
+  assert {
+    condition     = length(coder_env.expo_token) == 0
+    error_message = "EXPO_TOKEN should not be set without expo_token"
+  }
+
+  assert {
+    condition     = local.module_dir_name == ".coder-modules/coder-labs/expo"
+    error_message = "module data should live under .coder-modules/coder-labs/expo"
+  }
+
+  assert {
+    condition     = strcontains(local.helper_script, "CONNECTION='coder'") && strcontains(local.helper_script, "METRO_PORT='8081'")
+    error_message = "the helper should default to the coder connection on port 8081"
+  }
+
+  assert {
+    condition     = strcontains(local.install_script, "ARG_AGENT_SKILLS='eas-simulator'")
+    error_message = "the eas-simulator skill should be installed by default"
+  }
+}
+
+run "metro_options" {
+  command = plan
+
+  variables {
+    agent_id         = "test-agent"
+    workdir          = "/home/coder/app/"
+    metro_port       = 19000
+    metro_connection = "tunnel"
+    share            = "public"
+    start_metro      = true
+    agent_skills     = ["eas-simulator", "expo-dev-client"]
+  }
+
+  assert {
+    condition     = coder_app.metro.url == "http://localhost:19000"
+    error_message = "the Metro app should follow metro_port"
+  }
+
+  assert {
+    condition     = coder_app.metro.share == "public"
+    error_message = "the Metro app should use the share level"
+  }
+
+  assert {
+    condition     = one([for hc in coder_app.metro.healthcheck : hc.url]) == "http://localhost:19000/status"
+    error_message = "start_metro should add a healthcheck on Metro's status endpoint"
+  }
+
+  assert {
+    condition     = local.workdir == "/home/coder/app"
+    error_message = "the trailing slash should be trimmed from workdir"
+  }
+
+  assert {
+    condition     = strcontains(local.helper_script, "CONNECTION='tunnel'") && strcontains(local.helper_script, base64encode("/home/coder/app"))
+    error_message = "the helper should receive the connection and workdir"
+  }
+
+  assert {
+    condition     = strcontains(local.install_script, "ARG_AGENT_SKILLS='eas-simulator expo-dev-client'")
+    error_message = "every requested skill should reach the install script"
+  }
+}
+
+run "expo_token_stays_out_of_scripts" {
+  command = plan
+
+  variables {
+    agent_id   = "test-agent"
+    expo_token = "expo-test-token-123"
+  }
+
+  assert {
+    condition     = coder_env.expo_token[0].name == "EXPO_TOKEN"
+    error_message = "expo_token should be exported as EXPO_TOKEN"
+  }
+
+  assert {
+    condition     = !strcontains(local.install_script, "expo-test-token-123") && !strcontains(local.install_script, base64encode("expo-test-token-123"))
+    error_message = "expo_token must not be rendered into the install script"
+  }
+}
+
+run "custom_icon" {
+  command = plan
+
+  variables {
+    agent_id = "test-agent"
+    icon     = "/icon/apple.svg"
+  }
+
+  assert {
+    condition     = coder_app.metro.icon == "/icon/apple.svg"
+    error_message = "icon should override the default"
+  }
+}
+
+run "rejects_unknown_connection" {
+  command = plan
+
+  variables {
+    agent_id         = "test-agent"
+    metro_connection = "lan"
+  }
+
+  expect_failures = [var.metro_connection]
+}
+
+run "rejects_unsafe_skill_names" {
+  command = plan
+
+  variables {
+    agent_id     = "test-agent"
+    agent_skills = ["../etc"]
+  }
+
+  expect_failures = [var.agent_skills]
+}
