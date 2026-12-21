@@ -14,7 +14,7 @@ Run [BrowserBox](https://browserbox.io) remote browser isolation in a Coder work
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.1.0"
+  version          = "1.2.0"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
@@ -84,6 +84,49 @@ The container is stopped with `docker stop --time 300` and then removed, both wh
 
 Each workspace needs its own Docker daemon, so the default container name `browserbox` and port `8080` cannot collide between workspaces. A workspace supports one BrowserBox module. Two instances in the same workspace would share the module directory, the start script and its logs, the sync names and, by default, the data directory, so they overwrite each other.
 
+## Block copy, paste, downloads and uploads
+
+Set `policy` to a [BrowserBox policy](https://docs.browserbox.io/policy/) as JSON. The module mounts it read-only at `/etc/browserbox/policy.json`, BrowserBox's global policy. A user policy (under `data_dir`, which the workspace user can edit) can only tighten it. BrowserBox checks the whole document, so every section below is required; `bbx policy init --scope user --baseline compat` writes a complete one to start from.
+
+```tf
+module "browserbox" {
+  count            = data.coder_workspace.me.start_count
+  source           = "registry.coder.com/dosaygo/browserbox/coder"
+  version          = "1.2.0"
+  agent_id         = coder_agent.main.id
+  accept_agreement = true
+  license_key_file = "/run/secrets/browserbox-license.key"
+
+  policy = jsonencode({
+    schemaVersion   = 1
+    policyProfile   = "bbx-policy-v1"
+    policyId        = "coder-workspace-dlp"
+    policyVersion   = 1
+    scope           = { deploymentMode = "single-tenant", tenantId = "default" }
+    identity        = { authMode = "magic-link", peerCapabilityModel = "shared", ssoProvider = "none" }
+    dataProtection  = { atRestMode = "off", encryptBrowserProfileDir = false, encryptSettingsState = false }
+    controlProfiles = { fips140 = "none", nist80053 = "bbx-minimal-800-53-r5-v1" }
+    audit           = { logPolicyDecisions = true, redactSensitiveFields = true }
+    transport = {
+      allowInsecureForWin9x = false, allowInsecureHttpLocal = true, certificateErrors = "enforce"
+      http2Mode             = "enabled", tlsMode = "edge-terminated", webrtcMode = "enabled"
+    }
+    featureControls = {
+      copy  = "deny", paste = "deny", downloads = "deny", uploads = "deny"
+      audio = "allow", automation = "allow", browserChrome = "toggle", contextMenu = "allow", devtools = "allow"
+    }
+    navigation = {
+      mode           = "open", allowlist = [], blocklist = [], internalAllowlist = []
+      privateNetwork = { mode = "deny", allowlist = [] }
+    }
+  })
+}
+```
+
+Check it in the workspace with `docker exec -u bbuser browserbox bbx policy where` (the global line says `[ready]`) and `bbx policy show`. An invalid policy makes BrowserBox fail closed.
+
+This is not a lockdown of the workspace. Anyone who can run `docker` in the workspace can stop, change or replace the container, and with it the policy. Hiding the web terminal (`display_apps`) does not disable it: its URL and API still open a shell.
+
 ## External TLS and multiple origins
 
 `tls_mode = "external"` (the default) is for Coder or another proxy terminating TLS. With the default settings one Coder app serves BrowserBox's main origin. Set `service_hosts` only if you serve BrowserBox's four origins (`main`, `audio`, `docs`, `devtools`) yourself: BrowserBox answers HTTP 421 to any other `Host`, so when `service_hosts` is set the module does not create a Coder app. This mode has not been tested.
@@ -92,7 +135,7 @@ Each workspace needs its own Docker daemon, so the default container name `brows
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.1.0"
+  version          = "1.2.0"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
@@ -114,7 +157,7 @@ Override `image` and set `pull_image = false`. The module then runs every `docke
 module "browserbox" {
   count            = data.coder_workspace.me.start_count
   source           = "registry.coder.com/dosaygo/browserbox/coder"
-  version          = "1.1.0"
+  version          = "1.2.0"
   agent_id         = coder_agent.main.id
   accept_agreement = true
   license_key_file = "/run/secrets/browserbox-license.key"
