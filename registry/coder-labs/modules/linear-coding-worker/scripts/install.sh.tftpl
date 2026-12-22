@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Linear's install.sh needs a systemd user service, which most workspaces do not have.
+set -euo pipefail
+
+CHANNEL='${ARG_CHANNEL}'
+INSTALL='${ARG_INSTALL}'
+FOLDERS=$(echo -n '${ARG_FOLDERS}' | base64 -d)
+
+RELEASES_URL='${ARG_RELEASES_URL}'
+DOWNLOAD_DIR="${ARG_DOWNLOAD_DIR}"
+KEY_ID='projects/linear-1/locations/us-east1/keyRings/code-signing-keyring/cryptoKeys/local-coding-worker-manifests/cryptoKeyVersions/1'
+PUBLIC_KEY='-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4fvAn5V7ZHGyB0r5c02/sjpKbw4I
+Re8l8JyN0pab0DGWsfNiiIZKNKj6EEdycOXjKw1xTV6flZ3Ix0gDfKb4Tg==
+-----END PUBLIC KEY-----'
+
+APP_DIR="$${XDG_DATA_HOME:-$HOME/.local/share}/linear-coding-worker"
+BIN="$APP_DIR/linear-local-coding-worker"
+
+fail() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+json_value() {
+  printf '%s' "$1" | grep -oE "\"$2\"[[:space:]]*:[[:space:]]*(\"[^\"]*\"|[0-9]+)" | head -n 1 | sed -E 's/^[^:]*:[[:space:]]*"?//; s/"$//'
+}
+
+if [[ $(uname -s) != Linux ]]; then
+  fail "The Linear coding worker module supports Linux workspaces only."
+fi
+# Downloads stay out of /tmp, which some workspaces mount noexec or do not allow.
+download_worker() {
+  case $(uname -m) in
+    x86_64) platform=linux-x64 ;;
+    aarch64 | arm64) platform=linux-arm64 ;;
+    *) fail "The Linear coding worker runs only on x64 and arm64, not $(uname -m)." ;;
+  esac
+  for tool in curl openssl tar sha256sum base64; do
+    command -v "$tool" > /dev/null || fail "$tool is required to install the Linear coding worker."
+  done
+  mkdir -p "$DOWNLOAD_DIR"
+  work_dir=$(mktemp -d "$DOWNLOAD_DIR/download.XXXXXX")
+  trap 'rm -rf "$work_dir"' EXIT
+
+  echo "Checking the $CHANNEL channel..."
+  curl -fsSL "$RELEASES_URL/channels/$CHANNEL.json" -o "$work_dir/channel.json"
+  envelope=$(< "$work_dir/channel.json")
+  [[ $(json_value "$envelope" keyId) == "$KEY_ID" ]] || fail "The channel manifest is signed with an unexpected key."
+  json_value "$envelope" payload | base64 -d > "$work_dir/manifest.json"
+  json_value "$envelope" signature | base64 -d > "$work_dir/manifest.sig"
+  printf '%s\n' "$PUBLIC_KEY" > "$work_dir/key.pem"
+  openssl dgst -sha256 -verify "$work_dir/key.pem" -signature "$work_dir/manifest.sig" "$work_dir/manifest.json" > /dev/null ||
+    fail "The channel manifest has an invalid signature."
+
+  manifest=$(< "$work_dir/manifest.json")
+  [[ $(json_value "$manifest" channel) == "$CHANNEL" ]] || fail "The $CHANNEL channel points at a manifest for another channel."
+  build_id=$(json_value "$manifest" buildId)
+  [[ $build_id =~ ^[0-9]+\.[0-9]+-[0-9a-f]{40}$ ]] || fail "The manifest has an invalid buildId."
+  artifact=$(printf '%s' "$manifest" | grep -oE "\{[^{}]*\"platform\":\"$platform\"[^{}]*\}" || true)
+  [[ -n $artifact ]] || fail "The $CHANNEL release has no $platform build."
+  archive=$(json_value "$artifact" path)
+  sha256=$(json_value "$artifact" sha256)
+  size=$(json_value "$artifact" size)
+  [[ $archive == "linear-local-coding-worker-$platform.tar.gz" ]] || fail "The manifest has an invalid artifact path."
+
+  if [[ -x $BIN ]] && [[ $("$BIN" --version 2> /dev/null) == *"$build_id"* ]]; then
+    echo "Linear coding worker $build_id is already installed."
+  else
+    echo "Downloading build $build_id for $platform..."
+    curl -fsSL "$RELEASES_URL/releases/$build_id/$archive" -o "$work_dir/worker.tar.gz"
+    [[ $(wc -c < "$work_dir/worker.tar.gz" | tr -d ' ') == "$size" ]] || fail "The download does not have the expected size."
+    [[ $(sha256sum "$work_dir/worker.tar.gz" | cut -d ' ' -f 1) == "$sha256" ]] || fail "The download does not have the expected SHA-256."
+    tar -xzf "$work_dir/worker.tar.gz" -C "$work_dir"
+    [[ -x $work_dir/linear-coding-worker/linear-local-coding-worker ]] || fail "The archive has no worker executable."
+
+    mkdir -p "$(dirname "$APP_DIR")"
+    rm -rf "$APP_DIR"
+    mv "$work_dir/linear-coding-worker" "$APP_DIR"
+    echo "Installed Linear coding worker $build_id to $APP_DIR."
+  fi
+}
+
+if [[ $INSTALL == true ]]; then
+  download_worker
+else
+  [[ -x $BIN ]] || BIN=$(command -v linear-local-coding-worker || true)
+  [[ -n $BIN ]] || fail "install is false, but linear-local-coding-worker is not installed."
+fi
+
+# The Coder agent puts this directory on PATH in workspace sessions.
+if [[ -n $${CODER_SCRIPT_BIN_DIR:-} ]]; then
+  ln -sf "$BIN" "$CODER_SCRIPT_BIN_DIR/linear-local-coding-worker"
+fi
+
+"$BIN" settings set /channel "\"$CHANNEL\"" --confirmed > /dev/null
+"$BIN" settings set /locations/folders "$FOLDERS" --confirmed > /dev/null
+echo "Coding sessions can work in: $FOLDERS"
