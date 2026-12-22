@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+ARG_WORKDIR=$(echo -n '${ARG_WORKDIR}' | base64 -d)
+ARG_START_METRO='${ARG_START_METRO}'
+ARG_SIMULATORS='${ARG_SIMULATORS}'
+ARG_SIMULATOR_PORT='${ARG_SIMULATOR_PORT}'
+ARG_SIMULATOR_MAX_DURATION='${ARG_SIMULATOR_MAX_DURATION}'
+ARG_SIMULATOR_MAX_IDLE='${ARG_SIMULATOR_MAX_IDLE}'
+ARG_SIMULATOR_UNVIEWED='${ARG_SIMULATOR_UNVIEWED}'
+
+MODULE_DIR="$HOME/.coder-modules/coder-labs/expo"
+HELPER="$${MODULE_DIR}/bin/coder-expo"
+METRO_LOG="$${MODULE_DIR}/logs/metro.log"
+LAUNCHER_LOG="$${MODULE_DIR}/logs/simulator-launcher.log"
+
+# Serves the simulator apps. It runs independently of Metro so the apps can
+# explain what is missing when Metro is not running.
+start_simulator_launcher() {
+  if ! command -v node > /dev/null 2>&1; then
+    echo "WARNING: Node.js was not found, so the simulator apps are unavailable." >&2
+    return 0
+  fi
+  if node -e 'fetch(process.argv[1]).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' \
+    "http://127.0.0.1:$${ARG_SIMULATOR_PORT}/healthz"; then
+    echo "The simulator launcher is already running."
+    return 0
+  fi
+  mkdir -p "$(dirname "$${LAUNCHER_LOG}")"
+  echo "Starting the simulator launcher on port $${ARG_SIMULATOR_PORT}. Logs: $${LAUNCHER_LOG}"
+  LAUNCHER_PORT="$${ARG_SIMULATOR_PORT}" \
+    PROJECT_DIR="$${ARG_WORKDIR}" \
+    MODULE_DIR="$${MODULE_DIR}" \
+    PLATFORMS="$${ARG_SIMULATORS}" \
+    MAX_DURATION_MINUTES="$${ARG_SIMULATOR_MAX_DURATION}" \
+    MAX_IDLE_MINUTES="$${ARG_SIMULATOR_MAX_IDLE}" \
+    UNVIEWED_TIMEOUT_MINUTES="$${ARG_SIMULATOR_UNVIEWED}" \
+    setsid nohup node "$${MODULE_DIR}/simulator-launcher.js" >> "$${LAUNCHER_LOG}" 2>&1 < /dev/null &
+}
+
+start_metro() {
+  # A template may clone the project after the agent starts, so wait for it.
+  for _ in $(seq 60); do
+    [ -f "$${ARG_WORKDIR}/package.json" ] && break
+    sleep 5
+  done
+  if [ ! -f "$${ARG_WORKDIR}/package.json" ]; then
+    echo "WARNING: no package.json in $${ARG_WORKDIR} after 5 minutes, so Metro was not started." >&2
+    return 0
+  fi
+  if [ ! -d "$${ARG_WORKDIR}/node_modules/expo" ]; then
+    echo "WARNING: expo is not installed in $${ARG_WORKDIR}/node_modules. Install the project's dependencies, then run 'coder-expo start'." >&2
+    return 0
+  fi
+
+  if "$${HELPER}" status; then
+    echo "Metro is already running."
+    return 0
+  fi
+
+  mkdir -p "$(dirname "$${METRO_LOG}")"
+  echo "Starting Metro in $${ARG_WORKDIR}. Logs: $${METRO_LOG}"
+  # setsid detaches Metro from the script's session so it outlives the script.
+  setsid nohup "$${HELPER}" start > "$${METRO_LOG}" 2>&1 < /dev/null &
+
+  for _ in $(seq 60); do
+    if "$${HELPER}" status; then
+      echo "Metro is running. Devices load the app from $("$${HELPER}" url)"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "WARNING: Metro did not report ready within 2 minutes. See $${METRO_LOG}." >&2
+}
+
+if [ -z "$${ARG_WORKDIR}" ]; then
+  echo "WARNING: workdir is not set, so Metro and the simulator apps were not started." >&2
+  exit 0
+fi
+
+if [ -n "$${ARG_SIMULATORS}" ]; then
+  start_simulator_launcher
+fi
+if [ "$${ARG_START_METRO}" = "true" ]; then
+  start_metro
+fi
