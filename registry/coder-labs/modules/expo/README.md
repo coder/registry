@@ -56,7 +56,8 @@ module "expo" {
 ```
 
 > [!WARNING]
-> A public Metro URL serves your app's JavaScript bundle to anyone who has the URL.
+> A public Metro URL exposes the whole Metro dev server, not only the JavaScript bundle, to anyone who has the URL. That includes source maps with your source code and Metro's debugging endpoints.
+> Use `share = "public"` for projects without secrets in the bundle or the workspace, and see [Sandbox agents](https://coder.com/docs/templates/extending-templates/sandbox-agents) to isolate a workspace's network access and secrets.
 
 To keep Metro private and load the app in a simulator on your own computer, use the `local` connection and forward Metro's port with `coder port-forward <workspace> --tcp 8081`:
 
