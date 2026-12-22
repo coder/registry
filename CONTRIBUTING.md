@@ -447,8 +447,23 @@ description: "What it does" # Required - Short description
 icon: "../../../../.icons/tool.svg" # Required - Path to icon file
 verified: false # Optional - Set by maintainers only
 tags: ["tag1", "tag2"] # Required - Array of descriptive tags
+co_authors: ["other-namespace"] # Optional - Other namespaces to credit
 ---
 ```
+
+### Crediting Co-Authors
+
+The author of a module or template is the namespace that contains it. To credit other people who worked on it, list their namespaces in `co_authors`. This works for both modules and templates.
+
+Co-authors appear next to the author on the module or template page, and the module or template appears on their contributor profile. The URL and the Terraform `source` do not change.
+
+Each co-author must:
+
+- Have a namespace in this repository, so that there is a profile to link to (see [Create Your Namespace](#1-create-your-namespace-first-time-only))
+- Be written exactly like the namespace directory, for example `my-namespace` for `registry/my-namespace`
+- Appear only once, and not be the author
+
+The Registry website reads module READMEs from the latest release. A co-author that you add to a module appears after the next [version update](#versioning-guidelines) of that module is released. Templates have no releases, so their co-authors appear when the website deploys after the merge.
 
 ### README Requirements
 

@@ -88,6 +88,7 @@ description: "What it does"
 icon: "../../../../.icons/tool.svg"
 verified: false # Optional - Set by maintainers only
 tags: ["tag1", "tag2"]
+co_authors: ["other-namespace"] # Optional - Other namespaces to credit
 ```
 
 ### Namespace Frontmatter (Required)
