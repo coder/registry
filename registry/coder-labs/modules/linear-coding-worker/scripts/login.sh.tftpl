@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+BIN="$${XDG_DATA_HOME:-$HOME/.local/share}/linear-coding-worker/linear-local-coding-worker"
+[[ -x $BIN ]] || BIN=$(command -v linear-local-coding-worker || echo "$BIN")
+
+if [[ ! -x $BIN ]]; then
+  echo "The Linear coding worker is not installed yet. Wait for the workspace's Linear install script to finish, then try again."
+elif "$BIN" workspaces status 2> /dev/null | grep -q '"organizationId"'; then
+  echo "This workspace is connected to Linear:"
+  "$BIN" workspaces status
+  echo
+  echo "Coding agents:"
+  "$BIN" agents status
+  echo
+  echo "To connect another Linear workspace, run: $BIN login"
+else
+  echo "Open the link below and approve access. Your browser then lands on a localhost address that may not load: copy that address and paste it here."
+  echo
+  "$BIN" login && echo && echo "Done. The workspace shows up in Linear within a few seconds."
+fi
+
+echo
+read -rp "Press Enter to close."
