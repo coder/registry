@@ -36,12 +36,13 @@ type coderResourceFrontmatter struct {
 	Verified         *bool    `yaml:"verified"`
 	Tags             []string `yaml:"tags"`
 	OperatingSystems []string `yaml:"supported_os"`
+	CoAuthors        []string `yaml:"co_authors"`
 }
 
 // A slice version of the struct tags from coderResourceFrontmatter. Might be worth using reflection to generate this
 // list at runtime in the future, but this should be okay for now
 var supportedCoderResourceStructKeys = []string{
-	"description", "icon", "display_name", "verified", "tags", "supported_os",
+	"description", "icon", "display_name", "verified", "tags", "supported_os", "co_authors",
 	// TODO: This is an old, officially deprecated key from the archived coder/modules repo. We can remove this once we
 	// make sure that the Registry Server is no longer checking this field.
 	"maintainer_github",
@@ -147,6 +148,50 @@ func validateCoderResourceTags(tags []string) error {
 	return nil
 }
 
+// validateCoderResourceCoAuthors validates the namespaces that a module or template credits in addition to its author. The
+// author is the namespace that contains the README, so filePath must have the format
+// "<registry root>/<author>/<resource type>/<resource name>/README.md".
+func validateCoderResourceCoAuthors(coAuthors []string, filePath string) []error {
+	if len(coAuthors) == 0 {
+		return nil
+	}
+
+	authorPath := path.Dir(path.Dir(path.Dir(filePath)))
+	author := path.Base(authorPath)
+
+	// Comparing against the directory entries, instead of calling os.Stat for each co-author, keeps the check exact on
+	// case-insensitive file systems and stops values like "../registry/coder" from resolving to a real directory.
+	entries, err := os.ReadDir(path.Dir(authorPath))
+	if err != nil {
+		return []error{xerrors.Errorf("unable to look up co-authors: %w", err)}
+	}
+	namespaces := map[string]struct{}{}
+	for _, e := range entries {
+		if e.IsDir() {
+			namespaces[e.Name()] = struct{}{}
+		}
+	}
+
+	var errs []error
+	seen := map[string]struct{}{}
+	for _, c := range coAuthors {
+		if _, ok := seen[c]; ok {
+			errs = append(errs, xerrors.Errorf("co-author %q is listed more than once", c))
+			continue
+		}
+		seen[c] = struct{}{}
+
+		if c == author {
+			errs = append(errs, xerrors.Errorf("co-author %q is already the author, because the README is in that namespace", c))
+			continue
+		}
+		if _, ok := namespaces[c]; !ok {
+			errs = append(errs, xerrors.Errorf("co-author %q does not match any namespace in the registry directory (use the exact directory name, not the display name or GitHub username)", c))
+		}
+	}
+	return errs
+}
+
 func validateCoderResourceFrontmatter(resourceType string, filePath string, fm coderResourceFrontmatter) []error {
 	if !slices.Contains(supportedResourceTypes, resourceType) {
 		return []error{xerrors.Errorf("cannot process unknown resource type %q", resourceType)}
@@ -167,6 +212,9 @@ func validateCoderResourceFrontmatter(resourceType string, filePath string, fm c
 		errs = append(errs, addFilePathToError(filePath, err))
 	}
 	for _, err := range validateSupportedOperatingSystems(fm.OperatingSystems) {
+		errs = append(errs, addFilePathToError(filePath, err))
+	}
+	for _, err := range validateCoderResourceCoAuthors(fm.CoAuthors, filePath) {
 		errs = append(errs, addFilePathToError(filePath, err))
 	}
 
