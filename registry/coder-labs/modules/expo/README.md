@@ -9,8 +9,10 @@ tags: [expo, react-native, mobile, ios, android, eas]
 # Expo
 
 Develop [Expo](https://expo.dev) and React Native apps in a Coder workspace.
-The module serves Metro through a Coder app URL, so Expo Go on a phone, a development build, or an [Expo Simulators](https://docs.expo.dev/eas/simulators/) cloud iOS Simulator or Android Emulator can load the app from the workspace.
+The module serves Metro through a Coder app URL, so Expo Go on a phone, a development build, or an [Expo Simulators](https://docs.expo.dev/eas/simulators/introduction/) cloud iOS Simulator or Android Emulator can load the app from the workspace.
 It also installs [EAS CLI](https://docs.expo.dev/eas/cli/), the `coder-expo` helper, and Expo's agent skills, so AI agents in the workspace can drive a cloud simulator.
+
+![A cloud iOS Simulator running an Expo app from a Coder workspace](../../.images/expo-simulator.png)
 
 ```tf
 module "expo" {
@@ -25,6 +27,7 @@ Prerequisites:
 
 - Node.js and npm in the workspace image.
 - A [wildcard access URL](https://coder.com/docs/admin/setup#wildcard-access-url) on the deployment for the default `coder` connection. Without one, use the `tunnel` connection.
+- For [Expo Simulators](#expo-simulators) only: a paid [EAS plan](https://expo.dev/pricing), an [Expo access token](https://docs.expo.dev/accounts/programmatic-access/), and a project linked to EAS with [`eas init`](https://docs.expo.dev/eas/cli/#eas-init).
 
 ## How devices reach Metro
 
@@ -54,6 +57,18 @@ module "expo" {
 
 > [!WARNING]
 > A public Metro URL serves your app's JavaScript bundle to anyone who has the URL.
+
+To keep Metro private and load the app in a simulator on your own computer, use the `local` connection and forward Metro's port with `coder port-forward <workspace> --tcp 8081`:
+
+```tf
+module "expo" {
+  source           = "registry.coder.com/coder-labs/expo/coder"
+  version          = "0.1.0"
+  agent_id         = coder_agent.main.id
+  workdir          = "/home/coder/app"
+  metro_connection = "local"
+}
+```
 
 The **Expo** button on the workspace page opens a terminal that runs `coder-expo connect`:
 
@@ -116,6 +131,8 @@ You can also leave `expo_token` empty and store the token as a [user secret](htt
 ### Simulator buttons
 
 Set `simulators` to add **iOS Simulator** and **Android Simulator** buttons to the workspace page:
+
+![The Expo, iOS Simulator, and Android Simulator buttons on the workspace page](../../.images/expo-workspace-apps.png)
 
 ```tf
 module "expo" {
@@ -181,6 +198,7 @@ The module and the tools it starts contact these endpoints:
 
 - At install: the npm registry for `eas-cli` (`registry.npmjs.org`, or `npm_registry`), and `codeload.github.com` for the skills archive (or `agent_skills_archive_url`).
 - At runtime: `npx expo start` may fetch the `expo` package from npm when the project has none installed, `eas` calls `api.expo.dev`, and the `tunnel` connection uses Expo's tunnel service.
+- For Expo Simulators: `eas` calls `api.expo.dev` to start and stop sessions, and the browser streams the device from `*.simulator.exposession.com`.
 
 For an air-gapped deployment, bake EAS CLI into the image and set `install_eas_cli = false`, set `agent_skills = []` or point `agent_skills_archive_url` at an internal copy, and use the `coder` or `local` connection.
 Expo Simulators and Expo's tunnel need internet access.
