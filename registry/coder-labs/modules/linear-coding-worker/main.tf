@@ -42,12 +42,6 @@ variable "folders" {
   }
 }
 
-variable "releases_url" {
-  description = "Base URL of the Linear local coding worker releases. Point it at a mirror of releases.linear.app/local-coding-worker if workspaces cannot reach Linear directly; the manifest signature is still verified."
-  type        = string
-  default     = "https://releases.linear.app/local-coding-worker"
-}
-
 variable "icon" {
   description = "Icon shown for the module's scripts in the Coder UI."
   type        = string
@@ -86,7 +80,6 @@ locals {
     ARG_INSTALL      = tostring(var.install)
     ARG_DOWNLOAD_DIR = "${local.module_directory}/downloads"
     ARG_FOLDERS      = base64encode(jsonencode(var.folders))
-    ARG_RELEASES_URL = trimsuffix(var.releases_url, "/")
   })
   start_script = templatefile("${path.module}/scripts/start.sh.tftpl", {
     ARG_LOG_FILE = "${local.module_directory}/logs/worker.log"

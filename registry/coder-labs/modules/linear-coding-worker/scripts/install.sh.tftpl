@@ -6,7 +6,7 @@ CHANNEL='${ARG_CHANNEL}'
 INSTALL='${ARG_INSTALL}'
 FOLDERS=$(echo -n '${ARG_FOLDERS}' | base64 -d)
 
-RELEASES_URL='${ARG_RELEASES_URL}'
+RELEASES_URL='https://releases.linear.app/local-coding-worker'
 DOWNLOAD_DIR="${ARG_DOWNLOAD_DIR}"
 KEY_ID='projects/linear-1/locations/us-east1/keyRings/code-signing-keyring/cryptoKeys/local-coding-worker-manifests/cryptoKeyVersions/1'
 PUBLIC_KEY='-----BEGIN PUBLIC KEY-----

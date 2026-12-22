@@ -66,23 +66,11 @@ module "linear_coding_worker" {
 
 The module writes only under the module directory, the worker's own state directory (`~/.linear/local-coding-worker`), and the install directory, which follows `XDG_DATA_HOME` (default `~/.local/share/linear-coding-worker`). The install script does not write to `/tmp`. The worker itself unpacks a native library into `$TMPDIR` (default `/tmp`) each time it starts, so if `/tmp` is not allowed or is mounted `noexec`, set `TMPDIR` on the agent to a writable directory that allows executables.
 
-If workspaces cannot reach `releases.linear.app`, mirror `https://releases.linear.app/local-coding-worker` and point the module at it. The manifest signature and archive checksum are still verified against Linear's key:
-
-```tf
-module "linear_coding_worker" {
-  count        = data.coder_workspace.me.start_count
-  source       = "registry.coder.com/coder-labs/linear-coding-worker/coder"
-  version      = "1.0.0"
-  agent_id     = coder_agent.main.id
-  releases_url = "https://artifacts.example.com/linear/local-coding-worker"
-}
-```
-
 If the image already provides the worker, set `install = false`. The module then downloads nothing and only configures and runs the `linear-local-coding-worker` found on `PATH`.
 
 ## Network access
 
-The install script contacts only the releases URL (`https://releases.linear.app/local-coding-worker` by default) to fetch the channel manifest and the release archive. The running worker connects to Linear (`linear.app`) to sign in and receive work, and downloads its agent packages (for example `@anthropic-ai/claude-agent-sdk`) into `~/.linear/local-coding-worker/agent-packages/`. Allow these endpoints, or mirror them as described above. The module needs no root access.
+The install script contacts only `https://releases.linear.app/local-coding-worker` to fetch the channel manifest and the release archive. The running worker connects to Linear (`linear.app`) to sign in and receive work, and downloads its agent packages (for example `@anthropic-ai/claude-agent-sdk`) into `~/.linear/local-coding-worker/agent-packages/`. Allow these endpoints, or set `install = false` and provide the worker in the image. The module needs no root access.
 
 ## Troubleshooting
 

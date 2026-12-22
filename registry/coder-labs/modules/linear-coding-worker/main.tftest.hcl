@@ -46,20 +46,6 @@ run "rejects_relative_folder" {
   expect_failures = [var.folders]
 }
 
-run "uses_release_mirror" {
-  command = plan
-
-  variables {
-    agent_id     = "test-agent"
-    releases_url = "https://mirror.example.com/linear/"
-  }
-
-  assert {
-    condition     = strcontains(local.install_script, "RELEASES_URL='https://mirror.example.com/linear'")
-    error_message = "The install script must use the configured mirror without a trailing slash."
-  }
-}
-
 run "adds_login_app" {
   command = plan
 
