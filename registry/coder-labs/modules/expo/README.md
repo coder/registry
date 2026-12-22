@@ -188,6 +188,20 @@ The module installs the `eas-simulator` skill from [expo/skills](https://github.
 With the skill, an agent can start a session, drive the app, and return screenshots.
 Set `agent_skills` to install other Expo skills, or to `[]` to skip them.
 
+By default, the module installs the latest `eas-cli` from npm and the skills from the `main` branch of `expo/skills`, so a change upstream changes what the agents run and what the skills tell them to do.
+To review updates before they reach workspaces, pin a version of EAS CLI and a commit of the skills:
+
+```tf
+module "expo" {
+  source                   = "registry.coder.com/coder-labs/expo/coder"
+  version                  = "0.1.0"
+  agent_id                 = coder_agent.main.id
+  workdir                  = "/home/coder/app"
+  eas_cli_version          = "28.5.0"
+  agent_skills_archive_url = "https://codeload.github.com/expo/skills/tar.gz/759923e0f388dbdab41d014a47fbf87a74bf6621"
+}
+```
+
 The `eas` CLI writes the session token to `.env.eas-simulator` in the project, so the module adds that file to the repository's `.git/info/exclude`.
 
 ## Restricted networks
