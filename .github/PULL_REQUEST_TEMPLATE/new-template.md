@@ -4,7 +4,7 @@
 
 **Path:** `registry/[namespace]/templates/[template-name]`
 
-<!-- The platform the template targets, and what a workspace includes. -->
+<!-- The platform the template targets, and what a workspace includes. How does it fit Coder: who uses it, and for what? -->
 
 ## Local loop
 

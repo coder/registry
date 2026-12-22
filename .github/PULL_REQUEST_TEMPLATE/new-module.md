@@ -4,7 +4,7 @@
 
 **Path:** `registry/[namespace]/modules/[module-name]`
 
-<!-- What the module does, and who it is for. -->
+<!-- What the module does, and who it is for. How does it fit Coder: who uses it in a workspace, and what does it add over the tool's own install? -->
 
 ## Local loop
 
