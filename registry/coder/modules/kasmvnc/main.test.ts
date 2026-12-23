@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readableStreamToText, spawn } from "bun";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -155,6 +155,46 @@ const detectPlatform = async (
       readableStreamToText(proc.stderr),
     ]);
     return { stdout, exitCode: await proc.exited, stderr };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
+/**
+ * Runs check_installed and kasm_server_command from run.sh with a PATH that
+ * holds only stubs for the given commands, to mimic what each KasmVNC package
+ * installs.
+ */
+const detectInstall = async (
+  commands: ReadonlyArray<string>,
+): Promise<{ installed: boolean; server: string }> => {
+  const source = await readFile(`${import.meta.dir}/run.sh`, "utf8");
+  const dir = await mkdtemp(join(tmpdir(), "kasmvnc-path-"));
+  try {
+    for (const command of commands) {
+      const stub = join(dir, command);
+      await writeFile(stub, "#!/bin/sh\n");
+      await chmod(stub, 0o755);
+    }
+    const harness = [
+      extractFromRunScript(source, /^check_installed\(\) \{[\s\S]*?^\}$/m),
+      extractFromRunScript(source, /^kasm_server_command\(\) \{[\s\S]*?^\}$/m),
+      "if check_installed > /dev/null; then echo installed; else echo missing; fi",
+      "kasm_server_command",
+    ].join("\n");
+    const bash = Bun.which("bash");
+    if (!bash) {
+      throw new Error("bash is required to run these tests");
+    }
+    const proc = spawn([bash, "-c", harness], {
+      env: { PATH: dir },
+      stdout: "pipe",
+    });
+    const [installed, server] = (await readableStreamToText(proc.stdout))
+      .trim()
+      .split("\n");
+    await proc.exited;
+    return { installed: installed === "installed", server };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -341,6 +381,27 @@ describe("Kasm VNC", async () => {
 
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain("Detected Codename: noble");
+    });
+  });
+
+  describe("installed KasmVNC", () => {
+    it("starts kasmvncserver from a deb or apk install", async () => {
+      expect(
+        await detectInstall(["kasmvncserver", "kasmvncpasswd", "vncserver"]),
+      ).toEqual({ installed: true, server: "kasmvncserver" });
+    });
+
+    it("starts vncserver from an rpm install", async () => {
+      expect(await detectInstall(["vncserver", "kasmvncpasswd"])).toEqual({
+        installed: true,
+        server: "vncserver",
+      });
+    });
+
+    it("does not mistake another VNC server for KasmVNC", async () => {
+      expect((await detectInstall(["vncserver", "vncpasswd"])).installed).toBe(
+        false,
+      );
     });
   });
 });

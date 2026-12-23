@@ -7,13 +7,24 @@ error() {
   exit 1
 }
 
-# Function to check if KasmVNC is already installed
+# Function to check if KasmVNC is already installed. kasmvncpasswd is the only
+# KasmVNC command that every package installs under the same name.
 check_installed() {
-  if command -v kasmvncserver &> /dev/null; then
+  if command -v kasmvncpasswd &> /dev/null; then
     echo "KasmVNC is already installed."
     return 0 # Don't exit, just indicate it's installed
   else
     return 1 # Indicates not installed
+  fi
+}
+
+# The deb and apk packages install the server as kasmvncserver, while the rpm
+# packages and the Alpine tarball install it as vncserver.
+kasm_server_command() {
+  if command -v kasmvncserver &> /dev/null; then
+    echo kasmvncserver
+  else
+    echo vncserver
   fi
 }
 
@@ -368,7 +379,7 @@ VNC_LOG="/tmp/kasmvncserver.log"
 printf "🚀 Starting KasmVNC server...\n"
 
 set +e
-kasmvncserver -select-de "${DESKTOP_ENVIRONMENT}" -disableBasicAuth > "$VNC_LOG" 2>&1
+"$(kasm_server_command)" -select-de "${DESKTOP_ENVIRONMENT}" -disableBasicAuth > "$VNC_LOG" 2>&1
 RETVAL=$?
 set -e
 
