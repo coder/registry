@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { readableStreamToText, spawn } from "bun";
-import { readFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   runTerraformApply,
   runTerraformInit,
@@ -119,6 +121,120 @@ const packageNameFor = async (
     readableStreamToText(proc.stderr),
   ]);
   return { name: stdout.trim(), exitCode: await proc.exited, stderr };
+};
+
+/**
+ * Runs the distro detection block from run.sh against the given os-release
+ * contents, under the same `set -u` the real script uses.
+ */
+const detectPlatform = async (
+  osRelease: string,
+): Promise<{ stdout: string; exitCode: number; stderr: string }> => {
+  const source = renderRunScript(
+    await readFile(`${import.meta.dir}/run.sh`, "utf8"),
+    "1.5.2",
+  );
+  const dir = await mkdtemp(join(tmpdir(), "kasmvnc-os-release-"));
+  const osReleasePath = join(dir, "os-release");
+  await writeFile(osReleasePath, osRelease);
+  try {
+    const harness = [
+      "set -eo pipefail",
+      `source "${osReleasePath}"`,
+      extractFromRunScript(
+        source,
+        /^set -u$[\s\S]*?^echo "Detected Architecture: \$arch"$/m,
+      ),
+    ].join("\n");
+    const proc = spawn(["bash", "-c", harness], {
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+    const [stdout, stderr] = await Promise.all([
+      readableStreamToText(proc.stdout),
+      readableStreamToText(proc.stderr),
+    ]);
+    return { stdout, exitCode: await proc.exited, stderr };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
+/**
+ * Runs check_installed and kasm_server_command from run.sh with a PATH that
+ * holds only stubs for the given commands, to mimic what each KasmVNC package
+ * installs.
+ */
+const detectInstall = async (
+  commands: ReadonlyArray<string>,
+): Promise<{ installed: boolean; server: string }> => {
+  const source = await readFile(`${import.meta.dir}/run.sh`, "utf8");
+  const dir = await mkdtemp(join(tmpdir(), "kasmvnc-path-"));
+  try {
+    for (const command of commands) {
+      const stub = join(dir, command);
+      await writeFile(stub, "#!/bin/sh\n");
+      await chmod(stub, 0o755);
+    }
+    const harness = [
+      extractFromRunScript(source, /^check_installed\(\) \{[\s\S]*?^\}$/m),
+      extractFromRunScript(source, /^kasm_server_command\(\) \{[\s\S]*?^\}$/m),
+      "if check_installed > /dev/null; then echo installed; else echo missing; fi",
+      "kasm_server_command",
+    ].join("\n");
+    const bash = Bun.which("bash");
+    if (!bash) {
+      throw new Error("bash is required to run these tests");
+    }
+    const proc = spawn([bash, "-c", harness], {
+      env: { PATH: dir },
+      stdout: "pipe",
+    });
+    const [installed, server] = (await readableStreamToText(proc.stdout))
+      .trim()
+      .split("\n");
+    await proc.exited;
+    return { installed: installed === "installed", server };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
+/**
+ * Runs install_rpm from run.sh with dnf, sudo and the download stubbed, and
+ * returns the package manager command it would run.
+ */
+const rpmInstallCommand = async (): Promise<string> => {
+  const source = renderRunScript(
+    await readFile(`${import.meta.dir}/run.sh`, "utf8"),
+    "1.5.2",
+  );
+  const dir = await mkdtemp(join(tmpdir(), "kasmvnc-dnf-"));
+  try {
+    const dnf = join(dir, "dnf");
+    await writeFile(dnf, "#!/bin/sh\n");
+    await chmod(dnf, 0o755);
+    const harness = [
+      extractFromRunScript(source, /^install_rpm\(\) \{[\s\S]*?^\}$/m),
+      "download_file() { :; }",
+      'sudo() { echo "$*"; }',
+      "rm() { :; }",
+      "install_rpm https://example.invalid/kasmvncserver.rpm",
+    ].join("\n");
+    const bash = Bun.which("bash");
+    if (!bash) {
+      throw new Error("bash is required to run these tests");
+    }
+    const proc = spawn([bash, "-c", harness], {
+      env: { PATH: dir },
+      stdout: "pipe",
+    });
+    const stdout = await readableStreamToText(proc.stdout);
+    await proc.exited;
+    return stdout.trim();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 };
 
 // KasmVNC has renamed its release assets twice since this module was written:
@@ -280,6 +396,97 @@ describe("Kasm VNC", async () => {
 
       expect(result.exitCode).not.toBe(0);
       expect(result.stderr).toContain("Unsupported kasm_version");
+    });
+  });
+
+  describe("distro detection", () => {
+    it("tolerates an os-release without VERSION_CODENAME", async () => {
+      const result = await detectPlatform(
+        'NAME="Oracle Linux Server"\nID="ol"\nID_LIKE="fedora"\nVERSION_ID="9.5"\n',
+      );
+
+      expect(result.stderr).toBe("");
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("Detected Distribution: oracle");
+      expect(result.stdout).toMatch(/^Detected Version: 9$/m);
+    });
+
+    it("reads VERSION_CODENAME when it is defined", async () => {
+      const result = await detectPlatform(
+        'NAME="Ubuntu"\nID=ubuntu\nVERSION_ID="24.04"\nVERSION_CODENAME=noble\n',
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("Detected Codename: noble");
+    });
+
+    // ID and ID_LIKE as each distro ships them in /etc/os-release.
+    const rhelFamily = [
+      { name: "RHEL 9", id: "rhel", like: "fedora", version: "9.5" },
+      {
+        name: "Rocky Linux 9",
+        id: "rocky",
+        like: "rhel centos fedora",
+        version: "9.5",
+      },
+      {
+        name: "AlmaLinux 9",
+        id: "almalinux",
+        like: "rhel centos fedora",
+        version: "9.5",
+      },
+      {
+        name: "CentOS Stream 9",
+        id: "centos",
+        like: "rhel fedora",
+        version: "9",
+      },
+      {
+        name: "Rocky Linux 8",
+        id: "rocky",
+        like: "rhel centos fedora",
+        version: "8.10",
+      },
+    ];
+    for (const os of rhelFamily) {
+      it(`uses the Oracle Linux package on ${os.name}`, async () => {
+        const result = await detectPlatform(
+          `ID="${os.id}"\nID_LIKE="${os.like}"\nVERSION_ID="${os.version}"\n`,
+        );
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain("Detected Distribution: oracle");
+        expect(result.stdout).toMatch(
+          new RegExp(`^Detected Version: ${os.version.split(".")[0]}$`, "m"),
+        );
+      });
+    }
+  });
+
+  describe("installed KasmVNC", () => {
+    it("starts kasmvncserver from a deb or apk install", async () => {
+      expect(
+        await detectInstall(["kasmvncserver", "kasmvncpasswd", "vncserver"]),
+      ).toEqual({ installed: true, server: "kasmvncserver" });
+    });
+
+    it("starts vncserver from an rpm install", async () => {
+      expect(await detectInstall(["vncserver", "kasmvncpasswd"])).toEqual({
+        installed: true,
+        server: "vncserver",
+      });
+    });
+
+    it("does not mistake another VNC server for KasmVNC", async () => {
+      expect((await detectInstall(["vncserver", "vncpasswd"])).installed).toBe(
+        false,
+      );
+    });
+
+    it("installs the rpm with a dnf command that dnf5 accepts", async () => {
+      expect(await rpmInstallCommand()).toBe(
+        "dnf install -y /tmp/kasmvncserver.rpm",
+      );
     });
   });
 });
