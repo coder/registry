@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ARG_ACCEPT_AGREEMENT='${ARG_ACCEPT_AGREEMENT}'
+ARG_URL='${ARG_URL}'
+ARG_SHA256='${ARG_SHA256}'
+
+if [ "$${ARG_ACCEPT_AGREEMENT}" != "true" ]; then
+  echo "Grip EULA not accepted (accept_agreement must be true). Review https://gripui.com/eula before enabling." >&2
+  exit 2
+fi
+
+platform="$(uname -s) $(uname -m)"
+if [ "$${platform}" != "Linux x86_64" ]; then
+  echo "Error: this module installs the Linux x86_64 build of Grip; this workspace is $${platform}." >&2
+  exit 1
+fi
+
+BIN_DIR="$${HOME}/.coder-modules/dosaygo/browserbox-grip/bin"
+GRIP="$${BIN_DIR}/gripui"
+mkdir -p "$${BIN_DIR}" "$${HOME}/.local/bin"
+
+# The archive's checksum is kept next to the binary, so a changed version is installed on the next start.
+if [ -x "$${GRIP}" ] && [ "$(cat "$${GRIP}.sha256" 2>/dev/null)" = "$${ARG_SHA256}" ]; then
+  echo "Grip is already installed."
+else
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$${tmp}"' EXIT
+  echo "Downloading $${ARG_URL}"
+  curl -fsSL --retry 3 -o "$${tmp}/gripui.tar.gz" "$${ARG_URL}"
+  if ! echo "$${ARG_SHA256}  $${tmp}/gripui.tar.gz" | sha256sum -c - >/dev/null 2>&1; then
+    echo "Error: the downloaded archive does not match download_sha256; nothing was installed." >&2
+    exit 1
+  fi
+  tar -xzf "$${tmp}/gripui.tar.gz" -C "$${tmp}" gripui
+  chmod 755 "$${tmp}/gripui"
+  mv -f "$${tmp}/gripui" "$${GRIP}"
+  echo "$${ARG_SHA256}" >"$${GRIP}.sha256"
+fi
+
+# CODER_SCRIPT_BIN_DIR is on the PATH of everything the Coder agent starts.
+for dir in "$${HOME}/.local/bin" "$${CODER_SCRIPT_BIN_DIR:-}"; do
+  if [ -n "$${dir}" ]; then
+    ln -sf "$${GRIP}" "$${dir}/gripui"
+  fi
+done
+"$${GRIP}" --version

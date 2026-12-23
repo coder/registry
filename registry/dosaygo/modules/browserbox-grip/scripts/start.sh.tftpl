@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ARG_CONTAINER_NAME='${ARG_CONTAINER_NAME}'
+ARG_PORT='${ARG_PORT}'
+ARG_DOCKER_HOST='${ARG_DOCKER_HOST}'
+ARG_LICENSE_KEY_FILE='${ARG_LICENSE_KEY_FILE}'
+ARG_CONNECT_TIMEOUT='${ARG_CONNECT_TIMEOUT}'
+ARG_WORKSPACE_ID='${ARG_WORKSPACE_ID}'
+ARG_PER_WORKSPACE_MACHINE_ID='${ARG_PER_WORKSPACE_MACHINE_ID}'
+
+MODULE_DIR="$${HOME}/.coder-modules/dosaygo/browserbox-grip"
+GRIP="$${MODULE_DIR}/bin/gripui"
+MACHINE_ID_FILE="$${GRIP_MACHINE_ID_FILE:-/etc/machine-id}"
+RETRY_DELAY="$${GRIP_RETRY_DELAY:-2}"
+
+if [ -n "$${ARG_DOCKER_HOST}" ]; then
+  export DOCKER_HOST="$${ARG_DOCKER_HOST}"
+fi
+
+if [ ! -x "$${GRIP}" ]; then
+  echo "Error: Grip is not installed; see $${MODULE_DIR}/logs/install.log." >&2
+  exit 1
+fi
+
+# Grip counts activations by /etc/machine-id. Many container images ship without one, or with a fixed one that every
+# workspace built from the image would share. The id is derived from the Coder workspace id, so it is the same each time
+# this workspace's container is rebuilt. With per_workspace_machine_id = false, only a missing or empty id is created.
+machine_id="$(printf 'coder-workspace:%s' "$${ARG_WORKSPACE_ID}" | sha256sum | cut -c1-32)"
+if [ -s "$${MACHINE_ID_FILE}" ] && [ "$${ARG_PER_WORKSPACE_MACHINE_ID}" != "true" ]; then
+  echo "$${MACHINE_ID_FILE} already has an id; leaving it unchanged."
+elif [ "$(cat "$${MACHINE_ID_FILE}" 2>/dev/null)" = "$${machine_id}" ]; then
+  echo "$${MACHINE_ID_FILE} already has this workspace's id."
+else
+  as_root=(sudo -n)
+  if [ "$(id -u)" = "0" ]; then
+    as_root=(env)
+  fi
+  if echo "$${machine_id}" | "$${as_root[@]}" tee "$${MACHINE_ID_FILE}" >/dev/null 2>&1; then
+    echo "Set $${MACHINE_ID_FILE} to this workspace's own id."
+  else
+    echo "Warning: could not write this workspace's own id to $${MACHINE_ID_FILE} (needs root or passwordless sudo); workspaces with the same id share one Grip activation." >&2
+  fi
+fi
+
+license_key="$${GRIP_LICENSE_KEY:-}"
+if [ -n "$${ARG_LICENSE_KEY_FILE}" ]; then
+  if [ ! -r "$${ARG_LICENSE_KEY_FILE}" ]; then
+    echo "Error: license_key_file is not readable at $${ARG_LICENSE_KEY_FILE}" >&2
+    exit 1
+  fi
+  license_key="$(tr -d '[:space:]' <"$${ARG_LICENSE_KEY_FILE}")"
+fi
+# "license status" exits 0 with or without a license, so read its answer.
+license_status="$("$${GRIP}" license status --json)"
+if [ -n "$${license_key}" ]; then
+  "$${GRIP}" license activate "$${license_key}" >/dev/null
+elif [[ "$${license_status}" != *'"activated":true'* ]]; then
+  echo "Error: Grip needs its own license key (set license_key or license_key_file). Pricing: https://gripui.com/pricing" >&2
+  echo "To activate by hand: gripui license activate <key>, then run $${MODULE_DIR}/scripts/start.sh" >&2
+  exit 1
+fi
+
+# Let the browserbox module's start script finish first: it replaces the container of an earlier run, and Grip must
+# not attach to the old one. When this script is run by hand there is nothing to wait for.
+SYNC_UNIT=dosaygo-browserbox-grip-attach
+if coder exp sync want "$${SYNC_UNIT}" dosaygo-browserbox-start_script &&
+  coder exp sync start --timeout "$${ARG_CONNECT_TIMEOUT}s" "$${SYNC_UNIT}"; then
+  coder exp sync complete "$${SYNC_UNIT}" || true
+else
+  echo "Could not wait for the browserbox module's start script; trying to attach anyway." >&2
+fi
+
+connect_log="$(mktemp)"
+trap 'rm -f "$${connect_log}"' EXIT
+
+# Attach Grip to the container's own address, because the browserbox module does not publish the engine port.
+# Address and token are read again on every try: BrowserBox may still be starting, and an earlier run's login
+# link can still be in its data directory. The token is a secret and is never printed.
+try_connect() {
+  local address token
+  address="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$${ARG_CONTAINER_NAME}" 2>/dev/null | cut -d' ' -f1)" || return 1
+  token="$${BROWSERBOX_LOGIN_TOKEN:-}"
+  if [ -z "$${token}" ]; then
+    token="$(docker exec -u bbuser "$${ARG_CONTAINER_NAME}" cat /home/bbuser/.config/dosaygo/bbpro/login.link 2>/dev/null | sed -n 's/.*[?&]token=\([A-Za-z0-9]*\).*/\1/p')" || return 1
+  fi
+  if [ -z "$${address}" ] || [ -z "$${token}" ]; then
+    return 1
+  fi
+  "$${GRIP}" --profile browserbox connect browserbox "http://$${address}:$${ARG_PORT}/login?token=$${token}" --engine >"$${connect_log}" 2>&1
+}
+
+echo "Waiting for BrowserBox (container $${ARG_CONTAINER_NAME}, up to $${ARG_CONNECT_TIMEOUT} s)..."
+deadline=$((SECONDS + ARG_CONNECT_TIMEOUT))
+until try_connect; do
+  if [ "$${SECONDS}" -ge "$${deadline}" ]; then
+    echo "Error: Grip could not attach to BrowserBox within $${ARG_CONNECT_TIMEOUT} s. Check 'docker logs $${ARG_CONTAINER_NAME}'." >&2
+    sed 's/token=[A-Za-z0-9]*/token=<hidden>/g' "$${connect_log}" >&2
+    exit 1
+  fi
+  sleep "$${RETRY_DELAY}"
+done
+echo "Grip is attached to BrowserBox. Try: gripui --profile browserbox go https://example.com"
