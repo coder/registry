@@ -408,7 +408,7 @@ describe("Kasm VNC", async () => {
       expect(result.stderr).toBe("");
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain("Detected Distribution: oracle");
-      expect(result.stdout).toContain("Detected Version: 9");
+      expect(result.stdout).toMatch(/^Detected Version: 9$/m);
     });
 
     it("reads VERSION_CODENAME when it is defined", async () => {
@@ -419,6 +419,48 @@ describe("Kasm VNC", async () => {
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain("Detected Codename: noble");
     });
+
+    // ID and ID_LIKE as each distro ships them in /etc/os-release.
+    const rhelFamily = [
+      { name: "RHEL 9", id: "rhel", like: "fedora", version: "9.5" },
+      {
+        name: "Rocky Linux 9",
+        id: "rocky",
+        like: "rhel centos fedora",
+        version: "9.5",
+      },
+      {
+        name: "AlmaLinux 9",
+        id: "almalinux",
+        like: "rhel centos fedora",
+        version: "9.5",
+      },
+      {
+        name: "CentOS Stream 9",
+        id: "centos",
+        like: "rhel fedora",
+        version: "9",
+      },
+      {
+        name: "Rocky Linux 8",
+        id: "rocky",
+        like: "rhel centos fedora",
+        version: "8.10",
+      },
+    ];
+    for (const os of rhelFamily) {
+      it(`uses the Oracle Linux package on ${os.name}`, async () => {
+        const result = await detectPlatform(
+          `ID="${os.id}"\nID_LIKE="${os.like}"\nVERSION_ID="${os.version}"\n`,
+        );
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain("Detected Distribution: oracle");
+        expect(result.stdout).toMatch(
+          new RegExp(`^Detected Version: ${os.version.split(".")[0]}$`, "m"),
+        );
+      });
+    }
   });
 
   describe("installed KasmVNC", () => {

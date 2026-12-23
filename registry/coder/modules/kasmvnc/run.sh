@@ -189,7 +189,10 @@ case "$ID" in
     ;;
 esac
 
-if [[ "$ID" == "ol" ]]; then
+# KasmVNC publishes no packages for RHEL or its rebuilds, and its install docs
+# point RHEL-compatible systems at the Oracle Linux package. RHEL reports
+# ID_LIKE="fedora", so it needs its own check.
+if [[ "$ID" == "ol" || "$ID" == "rhel" || " $${ID_LIKE:-} " == *" rhel "* ]]; then
   distro="oracle"
   distro_version="$${distro_version%%.*}"
 elif [[ "$ID" == "fedora" ]]; then
