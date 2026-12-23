@@ -7,13 +7,24 @@ error() {
   exit 1
 }
 
-# Function to check if KasmVNC is already installed
+# Function to check if KasmVNC is already installed. kasmvncpasswd is the only
+# KasmVNC command that every package installs under the same name.
 check_installed() {
-  if command -v kasmvncserver &> /dev/null; then
+  if command -v kasmvncpasswd &> /dev/null; then
     echo "KasmVNC is already installed."
     return 0 # Don't exit, just indicate it's installed
   else
     return 1 # Indicates not installed
+  fi
+}
+
+# The deb and apk packages install the server as kasmvncserver, while the rpm
+# packages and the Alpine tarball install it as vncserver.
+kasm_server_command() {
+  if command -v kasmvncserver &> /dev/null; then
+    echo kasmvncserver
+  else
+    echo vncserver
   fi
 }
 
@@ -73,8 +84,10 @@ install_rpm() {
   local package_manager
 
   if command -v dnf &> /dev/null; then
+    # dnf5 (Fedora 41+) dropped localinstall; install accepts a local path on
+    # both dnf4 and dnf5.
     # shellcheck disable=SC2034
-    package_manager=(dnf localinstall -y)
+    package_manager=(dnf install -y)
   elif command -v zypper &> /dev/null; then
     # shellcheck disable=SC2034
     package_manager=(zypper install -y)
@@ -368,7 +381,7 @@ VNC_LOG="/tmp/kasmvncserver.log"
 printf "🚀 Starting KasmVNC server...\n"
 
 set +e
-kasmvncserver -select-de "${DESKTOP_ENVIRONMENT}" -disableBasicAuth > "$VNC_LOG" 2>&1
+"$(kasm_server_command)" -select-de "${DESKTOP_ENVIRONMENT}" -disableBasicAuth > "$VNC_LOG" 2>&1
 RETVAL=$?
 set -e
 
