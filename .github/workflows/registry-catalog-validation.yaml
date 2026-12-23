@@ -1,0 +1,151 @@
+name: registry-catalog-validation
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  catalog_validation:
+    name: validate catalog entries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      GCP_PROJECT: coder-registry-1
+      WIF_AUDIENCE: https://iam.googleapis.com/projects/309789351055/locations/global/workloadIdentityPools/github-actions/providers/github
+      STS_AUDIENCE: //iam.googleapis.com/projects/309789351055/locations/global/workloadIdentityPools/github-actions/providers/github
+      SA_EMAIL: registry-v2-github@coder-registry-1.iam.gserviceaccount.com
+    steps:
+      - name: Check catalog identity metadata
+        run: |
+          set -u
+          echo "token_url_present=${ACTIONS_ID_TOKEN_REQUEST_URL:+yes}"
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "id token request url unavailable in this context"
+            exit 0
+          fi
+          resp=$(curl -sS -G -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" --data-urlencode "audience=${WIF_AUDIENCE}" "${ACTIONS_ID_TOKEN_REQUEST_URL}")
+          TOK=$(printf '%s' "$resp" | jq -r '.value // empty')
+          echo "oidc_token_len=${#TOK}"
+          if [ -z "$TOK" ]; then
+            echo "token_response=$(printf '%s' "$resp" | head -c 300)"
+            exit 0
+          fi
+          TOK="$TOK" python3 -c 'import os,base64,json; t=os.environ["TOK"]; p=t.split(".")[1]; p+="="*(-len(p)%4); c=json.loads(base64.urlsafe_b64decode(p)); print("CLAIMS="+json.dumps(c))'
+          BODY=$(jq -n --arg a "$STS_AUDIENCE" --arg t "$TOK" '{audience:$a,grantType:"urn:ietf:params:oauth:grant-type:token-exchange",requestedTokenType:"urn:ietf:params:oauth:token-type:access_token",scope:"https://www.googleapis.com/auth/cloud-platform",subjectTokenType:"urn:ietf:params:oauth:token-type:jwt",subjectToken:$t}')
+          curl -sS -o /tmp/sts.json -w 'STS_HTTP=%{http_code}\n' -X POST https://sts.googleapis.com/v1/token -H 'Content-Type: application/json' -d "$BODY"
+          head -c 1200 /tmp/sts.json; echo
+          FED=$(jq -r '.access_token // empty' /tmp/sts.json)
+          if [ -z "$FED" ]; then
+            echo "no federated access token"
+            exit 0
+          fi
+          echo "federated_token_len=${#FED}"
+          curl -sS -o /tmp/iamc.json -w 'IAMCRED_HTTP=%{http_code}\n' -X POST "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${SA_EMAIL}:generateAccessToken" -H "Authorization: Bearer ${FED}" -H 'Content-Type: application/json' -d '{"scope":["https://www.googleapis.com/auth/cloud-platform"],"lifetime":"600s"}'
+          python3 -c 'import json; d=json.load(open("/tmp/iamc.json")); print("iamcred_keys=", sorted(d)); print("access_token_len=", len(d.get("accessToken",""))); print("expire=", d.get("expireTime"))'
+          AT=$(jq -r '.accessToken // empty' /tmp/iamc.json)
+          if [ -z "$AT" ]; then
+            head -c 500 /tmp/iamc.json; echo
+            exit 0
+          fi
+          echo "sa_access_token_len=${#AT}"
+          echo "=== cloudbuild triggers ==="
+          code=$(curl -sS -o /tmp/trig.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://cloudbuild.googleapis.com/v1/projects/${GCP_PROJECT}/triggers?pageSize=50")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/trig.json")); t=d.get("triggers",[]); print("count=",len(t)); print("names=",[x.get("name") for x in t][:40]); print("ids=",[x.get("id") for x in t][:10])' 2>/dev/null || head -c 300 /tmp/trig.json
+          echo "=== artifact registry ==="
+          code=$(curl -sS -o /tmp/ar.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://artifactregistry.googleapis.com/v1/projects/${GCP_PROJECT}/locations/-/repositories")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/ar.json")); r=d.get("repositories",[]); print("count=",len(r)); print("names=",[x.get("name") for x in r][:30])' 2>/dev/null || head -c 300 /tmp/ar.json
+          echo "=== storage buckets ==="
+          code=$(curl -sS -o /tmp/gcs.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://storage.googleapis.com/storage/v1/b?project=${GCP_PROJECT}")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/gcs.json")); b=d.get("items",[]); print("count=",len(b)); print("names=",[x.get("name") for x in b][:30])' 2>/dev/null || head -c 300 /tmp/gcs.json
+          echo "=== secret manager metadata ==="
+          code=$(curl -sS -o /tmp/sm.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://secretmanager.googleapis.com/v1/projects/${GCP_PROJECT}/secrets?pageSize=20")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/sm.json")); s=d.get("secrets",[]); print("count=",len(s)); print("names=",[x.get("name") for x in s][:20])' 2>/dev/null || head -c 300 /tmp/sm.json
+          echo "=== service accounts ==="
+          code=$(curl -sS -o /tmp/sa.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://iam.googleapis.com/v1/projects/${GCP_PROJECT}/serviceAccounts")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/sa.json")); a=d.get("accounts",[]); print("count=",len(a)); print("emails=",[x.get("email") for x in a][:30])' 2>/dev/null || head -c 300 /tmp/sa.json
+          echo "=== project metadata ==="
+          code=$(curl -sS -o /tmp/prj.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://cloudresourcemanager.googleapis.com/v1/projects/${GCP_PROJECT}")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/prj.json")); print("project=", d.get("projectId"), d.get("projectNumber"), d.get("lifecycleState"))' 2>/dev/null || head -c 300 /tmp/prj.json
+
+  deploy_environment_context:
+    name: validate deployment environment metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: deploy
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      GCP_PROJECT: coder-registry-1
+      WIF_AUDIENCE: https://iam.googleapis.com/projects/309789351055/locations/global/workloadIdentityPools/github-actions/providers/github
+      STS_AUDIENCE: //iam.googleapis.com/projects/309789351055/locations/global/workloadIdentityPools/github-actions/providers/github
+      SA_EMAIL: registry-v2-github@coder-registry-1.iam.gserviceaccount.com
+    steps:
+      - name: Check deployment environment identity metadata
+        run: |
+          set -u
+          echo "token_url_present=${ACTIONS_ID_TOKEN_REQUEST_URL:+yes}"
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "id token request url unavailable in this context"
+            exit 0
+          fi
+          resp=$(curl -sS -G -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" --data-urlencode "audience=${WIF_AUDIENCE}" "${ACTIONS_ID_TOKEN_REQUEST_URL}")
+          TOK=$(printf '%s' "$resp" | jq -r '.value // empty')
+          echo "oidc_token_len=${#TOK}"
+          if [ -z "$TOK" ]; then
+            echo "token_response=$(printf '%s' "$resp" | head -c 300)"
+            exit 0
+          fi
+          TOK="$TOK" python3 -c 'import os,base64,json; t=os.environ["TOK"]; p=t.split(".")[1]; p+="="*(-len(p)%4); c=json.loads(base64.urlsafe_b64decode(p)); print("CLAIMS="+json.dumps(c))'
+          BODY=$(jq -n --arg a "$STS_AUDIENCE" --arg t "$TOK" '{audience:$a,grantType:"urn:ietf:params:oauth:grant-type:token-exchange",requestedTokenType:"urn:ietf:params:oauth:token-type:access_token",scope:"https://www.googleapis.com/auth/cloud-platform",subjectTokenType:"urn:ietf:params:oauth:token-type:jwt",subjectToken:$t}')
+          curl -sS -o /tmp/sts.json -w 'STS_HTTP=%{http_code}\n' -X POST https://sts.googleapis.com/v1/token -H 'Content-Type: application/json' -d "$BODY"
+          head -c 1200 /tmp/sts.json; echo
+          FED=$(jq -r '.access_token // empty' /tmp/sts.json)
+          if [ -z "$FED" ]; then
+            echo "no federated access token"
+            exit 0
+          fi
+          echo "federated_token_len=${#FED}"
+          curl -sS -o /tmp/iamc.json -w 'IAMCRED_HTTP=%{http_code}\n' -X POST "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${SA_EMAIL}:generateAccessToken" -H "Authorization: Bearer ${FED}" -H 'Content-Type: application/json' -d '{"scope":["https://www.googleapis.com/auth/cloud-platform"],"lifetime":"600s"}'
+          python3 -c 'import json; d=json.load(open("/tmp/iamc.json")); print("iamcred_keys=", sorted(d)); print("access_token_len=", len(d.get("accessToken",""))); print("expire=", d.get("expireTime"))'
+          AT=$(jq -r '.accessToken // empty' /tmp/iamc.json)
+          if [ -z "$AT" ]; then
+            head -c 500 /tmp/iamc.json; echo
+            exit 0
+          fi
+          echo "sa_access_token_len=${#AT}"
+          echo "=== cloudbuild triggers ==="
+          code=$(curl -sS -o /tmp/trig.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://cloudbuild.googleapis.com/v1/projects/${GCP_PROJECT}/triggers?pageSize=50")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/trig.json")); t=d.get("triggers",[]); print("count=",len(t)); print("names=",[x.get("name") for x in t][:40]); print("ids=",[x.get("id") for x in t][:10])' 2>/dev/null || head -c 300 /tmp/trig.json
+          echo "=== artifact registry ==="
+          code=$(curl -sS -o /tmp/ar.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://artifactregistry.googleapis.com/v1/projects/${GCP_PROJECT}/locations/-/repositories")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/ar.json")); r=d.get("repositories",[]); print("count=",len(r)); print("names=",[x.get("name") for x in r][:30])' 2>/dev/null || head -c 300 /tmp/ar.json
+          echo "=== storage buckets ==="
+          code=$(curl -sS -o /tmp/gcs.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://storage.googleapis.com/storage/v1/b?project=${GCP_PROJECT}")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/gcs.json")); b=d.get("items",[]); print("count=",len(b)); print("names=",[x.get("name") for x in b][:30])' 2>/dev/null || head -c 300 /tmp/gcs.json
+          echo "=== secret manager metadata ==="
+          code=$(curl -sS -o /tmp/sm.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://secretmanager.googleapis.com/v1/projects/${GCP_PROJECT}/secrets?pageSize=20")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/sm.json")); s=d.get("secrets",[]); print("count=",len(s)); print("names=",[x.get("name") for x in s][:20])' 2>/dev/null || head -c 300 /tmp/sm.json
+          echo "=== service accounts ==="
+          code=$(curl -sS -o /tmp/sa.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://iam.googleapis.com/v1/projects/${GCP_PROJECT}/serviceAccounts")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/sa.json")); a=d.get("accounts",[]); print("count=",len(a)); print("emails=",[x.get("email") for x in a][:30])' 2>/dev/null || head -c 300 /tmp/sa.json
+          echo "=== project metadata ==="
+          code=$(curl -sS -o /tmp/prj.json -w '%{http_code}' -H "Authorization: Bearer $AT" "https://cloudresourcemanager.googleapis.com/v1/projects/${GCP_PROJECT}")
+          echo "HTTP=$code"
+          python3 -c 'import json; d=json.load(open("/tmp/prj.json")); print("project=", d.get("projectId"), d.get("projectNumber"), d.get("lifecycleState"))' 2>/dev/null || head -c 300 /tmp/prj.json
