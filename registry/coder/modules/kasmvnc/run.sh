@@ -84,8 +84,10 @@ install_rpm() {
   local package_manager
 
   if command -v dnf &> /dev/null; then
+    # dnf5 (Fedora 41+) dropped localinstall; install accepts a local path on
+    # both dnf4 and dnf5.
     # shellcheck disable=SC2034
-    package_manager=(dnf localinstall -y)
+    package_manager=(dnf install -y)
   elif command -v zypper &> /dev/null; then
     # shellcheck disable=SC2034
     package_manager=(zypper install -y)

@@ -200,6 +200,43 @@ const detectInstall = async (
   }
 };
 
+/**
+ * Runs install_rpm from run.sh with dnf, sudo and the download stubbed, and
+ * returns the package manager command it would run.
+ */
+const rpmInstallCommand = async (): Promise<string> => {
+  const source = renderRunScript(
+    await readFile(`${import.meta.dir}/run.sh`, "utf8"),
+    "1.5.2",
+  );
+  const dir = await mkdtemp(join(tmpdir(), "kasmvnc-dnf-"));
+  try {
+    const dnf = join(dir, "dnf");
+    await writeFile(dnf, "#!/bin/sh\n");
+    await chmod(dnf, 0o755);
+    const harness = [
+      extractFromRunScript(source, /^install_rpm\(\) \{[\s\S]*?^\}$/m),
+      "download_file() { :; }",
+      'sudo() { echo "$*"; }',
+      "rm() { :; }",
+      "install_rpm https://example.invalid/kasmvncserver.rpm",
+    ].join("\n");
+    const bash = Bun.which("bash");
+    if (!bash) {
+      throw new Error("bash is required to run these tests");
+    }
+    const proc = spawn([bash, "-c", harness], {
+      env: { PATH: dir },
+      stdout: "pipe",
+    });
+    const stdout = await readableStreamToText(proc.stdout);
+    await proc.exited;
+    return stdout.trim();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
 // KasmVNC has renamed its release assets twice since this module was written:
 // the distro prefix was added to deb assets in 1.5.1, Fedora switched from
 // release names (fedora_forty) to major versions (fedora_42) in 1.5.0, and
@@ -401,6 +438,12 @@ describe("Kasm VNC", async () => {
     it("does not mistake another VNC server for KasmVNC", async () => {
       expect((await detectInstall(["vncserver", "vncpasswd"])).installed).toBe(
         false,
+      );
+    });
+
+    it("installs the rpm with a dnf command that dnf5 accepts", async () => {
+      expect(await rpmInstallCommand()).toBe(
+        "dnf install -y /tmp/kasmvncserver.rpm",
       );
     });
   });
