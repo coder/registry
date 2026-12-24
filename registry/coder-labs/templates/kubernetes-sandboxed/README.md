@@ -136,6 +136,6 @@ With Custom, the form shows a list of host names and a choice of ports 443 and 8
 - Public internet and Custom wildcards can still send data out, for example to an attacker's site or in a DNS lookup that the proxy makes.
 - Every profile except Fully isolated runs one proxy Pod for each started workspace.
 - Each prebuild is a running Pod, so it costs the same as a running workspace.
-- With the AI Gateway on, each start gives the workspace a new Coder token with only the `user:read_personal` scope, which the AI Gateway accepts. Code in the workspace can use it for AI requests. Coder cannot revoke it on stop, so it stays valid until the default token lifetime ends, and it shows in the owner's token list as `ai-gateway-<workspace>-<time>`.
+- With the AI Gateway on, each start gives the workspace a new Coder token with only the `user:read_personal` scope, which the AI Gateway accepts. Code in the workspace can use it for AI requests. Coder cannot revoke it on stop, so it stays valid until the default token lifetime ends, and it shows in the owner's token list as `ai-gateway-<workspace>-<time>`. Coder 2.34.25, 2.38.14, 2.39.8, 2.40.3, and later require the `coder:all`, `user:*`, or `user:read_personal` scope on the AI Gateway, so this token keeps working.
 - If VPC CNI drops a Pod's rules, the Pod can reach the network for up to 5 s before the check stops it.
 - No root, no Docker, IPv4 only.
