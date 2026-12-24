@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ARG_DEACTIVATE='${ARG_DEACTIVATE}'
+
+GRIP="$${HOME}/.coder-modules/dosaygo/browserbox-grip/bin/gripui"
+if [ ! -x "$${GRIP}" ]; then
+  exit 0
+fi
+
+# This only detaches Grip. The browser belongs to the BrowserBox container.
+"$${GRIP}" quit --profile browserbox || true
+
+# Give the activation back only when this module made it.
+if [ "$${ARG_DEACTIVATE}" = "true" ] && ! "$${GRIP}" license deactivate; then
+  echo "Error: the Grip license was not deactivated; its activation is still in use." >&2
+  exit 1
+fi
