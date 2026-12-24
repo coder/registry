@@ -146,6 +146,7 @@ module "browserbox_grip" {
 - Grip gets full control of the BrowserBox browser, including any site you are signed in to there. Everything that runs as the workspace user can use it, not only your agent.
 - Grip connects to BrowserBox's engine port (`port` + 1) on the container's own address. The module publishes no port. BrowserBox answers there only with its login token.
 - The token is passed to `gripui` as a command argument and saved in Grip's profile in the home directory. The module does not print it.
+- By default the start script needs root or passwordless `sudo`, to write `/etc/machine-id`. Other software in the workspace that reads that file sees the new id. Set `per_workspace_machine_id = false` to skip the change.
 
 ## Network access
 
