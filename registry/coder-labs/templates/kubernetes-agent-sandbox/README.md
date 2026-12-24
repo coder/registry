@@ -174,7 +174,7 @@ The GitHub ranges are in `shared/defaults.json`. If your `kubernetes` Service po
 - NetworkPolicy matches IP ranges, so there is no profile for npm or PyPI. Use Public internet, or see [Firewall](#firewall).
 - GitHub only and Public internet can still send data out, for example to an attacker's repository or through DNS.
 - GitHub only pools can clone only public repositories.
-- With the AI Gateway on, each start gives the workspace a new Coder token with only the `user:read_personal` scope, which the AI Gateway accepts. Code in the workspace can use it for AI requests. Coder cannot revoke it on stop, so it stays valid until the default token lifetime ends, and it shows in the owner's token list as `ai-gateway-<workspace>-<time>`. If a later Coder release checks scopes on the AI Gateway, it needs a matching scope.
+- With the AI Gateway on, each start gives the workspace a new Coder token with only the `user:read_personal` scope, which the AI Gateway accepts. Code in the workspace can use it for AI requests. Coder cannot revoke it on stop, so it stays valid until the default token lifetime ends, and it shows in the owner's token list as `ai-gateway-<workspace>-<time>`. Coder 2.34.25, 2.38.14, 2.39.8, 2.40.3, and later require the `coder:all`, `user:*`, or `user:read_personal` scope on the AI Gateway, so this token keeps working.
 - A scratch home keeps its agent token in a Pod annotation, so keep read access to Pods in the namespace tight.
 - If VPC CNI drops a Pod's rules, the Pod can reach the network for up to 5 s before the check stops it.
 - No root, no Docker, IPv4 only. The workspace TTL in Coder is the only stop timer.
