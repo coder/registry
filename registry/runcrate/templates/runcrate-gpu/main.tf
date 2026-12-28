@@ -11,8 +11,16 @@ terraform {
   }
 }
 
-# Reads RUNCRATE_API_KEY from the provisioner environment by default.
-provider "runcrate" {}
+variable "runcrate_api_key" {
+  description = "Runcrate API key (rc_live_...). Falls back to RUNCRATE_API_KEY on the provisioner."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+provider "runcrate" {
+  api_key = var.runcrate_api_key != "" ? var.runcrate_api_key : null
+}
 
 data "coder_workspace" "me" {}
 data "coder_workspace_owner" "me" {}

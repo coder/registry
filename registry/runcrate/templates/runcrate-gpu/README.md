@@ -17,7 +17,7 @@ Stopping a workspace terminates its Runcrate GPU instance so GPU billing drops t
 ## Prerequisites
 
 1. Create an API key (`rc_live_...`) in the [Runcrate dashboard](https://www.runcrate.ai/dashboard/api-keys).
-2. Export `RUNCRATE_API_KEY` in the Coder provisioner environment (or pass it as a secret variable on your provisioner daemon):
+2. Provide the key either as a template variable (`runcrate_api_key`) when pushing the template or via `RUNCRATE_API_KEY` on your Coder provisioner:
 
    ```sh
    export RUNCRATE_API_KEY="rc_live_..."
@@ -25,7 +25,13 @@ Stopping a workspace terminates its Runcrate GPU instance so GPU billing drops t
 
 ## Usage
 
-Push the template to your Coder deployment from this directory:
+Push the template to your Coder deployment from this directory, passing the API key as a template variable:
+
+```sh
+coder templates push runcrate-gpu -d . --variable runcrate_api_key="rc_live_..."
+```
+
+Or omit `--variable runcrate_api_key` if `RUNCRATE_API_KEY` is already set in the provisioner environment:
 
 ```sh
 coder templates push runcrate-gpu -d .
