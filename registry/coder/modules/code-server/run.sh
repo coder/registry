@@ -202,40 +202,57 @@ if [ "${AUTO_INSTALL_EXTENSIONS}" = true ]; then
     fi
   fi
 
-  if ! command -v jq > /dev/null; then
-    echo "jq is required to install extensions from a workspace file."
-    exit 0
-  fi
-
-  RECOMMENDATIONS_FILE=""
-  RECOMMENDATIONS_QUERY='(.recommendations // [])[]'
-  if [ -n "${WORKSPACE}" ]; then
-    if [ -f "${WORKSPACE}" ]; then
-      RECOMMENDATIONS_FILE="${WORKSPACE}"
-      RECOMMENDATIONS_QUERY='(.extensions.recommendations // [])[]'
-    else
-      echo "⚠️ Workspace file ${WORKSPACE} not found, skipping extension recommendations."
-    fi
+  if ! command -v jq > /dev/null 2>&1 && ! command -v python3 > /dev/null 2>&1; then
+    echo "Warning: jq or python3 is required to install extensions from a workspace file. Skipping extension recommendations."
   else
-    WORKSPACE_DIR="$HOME"
-    if [ -n "${FOLDER}" ]; then
-      WORKSPACE_DIR="${FOLDER}"
-    fi
-    if [ -f "$WORKSPACE_DIR/.vscode/extensions.json" ]; then
-      RECOMMENDATIONS_FILE="$WORKSPACE_DIR/.vscode/extensions.json"
-    fi
-  fi
-
-  if [ -n "$RECOMMENDATIONS_FILE" ]; then
-    printf "🧩 Installing extensions from %s...\n" "$RECOMMENDATIONS_FILE"
-    # Strip JSONC comments and trailing commas before parsing with jq
-    extensions=$(strip_jsonc_for_extensions "$RECOMMENDATIONS_FILE" | jq -r "$RECOMMENDATIONS_QUERY")
-    for extension in $extensions; do
-      if extension_installed "$extension"; then
-        continue
+    RECOMMENDATIONS_FILE=""
+    RECOMMENDATIONS_QUERY='(.recommendations // [])[]'
+    IS_WORKSPACE=false
+    if [ -n "${WORKSPACE}" ]; then
+      if [ -f "${WORKSPACE}" ]; then
+        RECOMMENDATIONS_FILE="${WORKSPACE}"
+        RECOMMENDATIONS_QUERY='(.extensions.recommendations // [])[]'
+        IS_WORKSPACE=true
+      else
+        echo "⚠️ Workspace file ${WORKSPACE} not found, skipping extension recommendations."
       fi
-      $CODE_SERVER "$EXTENSION_ARG" --force --install-extension "$extension"
-    done
+    else
+      WORKSPACE_DIR="$HOME"
+      if [ -n "${FOLDER}" ]; then
+        WORKSPACE_DIR="${FOLDER}"
+      fi
+      if [ -f "$WORKSPACE_DIR/.vscode/extensions.json" ]; then
+        RECOMMENDATIONS_FILE="$WORKSPACE_DIR/.vscode/extensions.json"
+      fi
+    fi
+
+    if [ -n "$RECOMMENDATIONS_FILE" ]; then
+      printf "🧩 Installing extensions from %s...\n" "$RECOMMENDATIONS_FILE"
+      # Strip JSONC comments and trailing commas before parsing
+      if command -v jq > /dev/null 2>&1; then
+        extensions=$(strip_jsonc_for_extensions "$RECOMMENDATIONS_FILE" | jq -r "$RECOMMENDATIONS_QUERY")
+      else
+        extensions=$(strip_jsonc_for_extensions "$RECOMMENDATIONS_FILE" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+if not isinstance(data, dict):
+    sys.exit(0)
+if sys.argv[1] == "true":
+    recs = (data.get("extensions") or {}).get("recommendations") or []
+else:
+    recs = data.get("recommendations") or []
+for ext in recs:
+    if isinstance(ext, str):
+        print(ext)
+' "$IS_WORKSPACE")
+      fi
+      for extension in $extensions; do
+        if extension_installed "$extension"; then
+          continue
+        fi
+        $CODE_SERVER "$EXTENSION_ARG" --force --install-extension "$extension"
+      done
+    fi
   fi
 fi
 
