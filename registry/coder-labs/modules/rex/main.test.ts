@@ -195,15 +195,20 @@ describe("rex", async () => {
       "debian:bookworm-slim",
       // A file that CODER_* would match as a glob in the working directory.
       `printf '%s\\n' '${fake.replace(/'/g, "'\\''")}' > /usr/local/bin/rex && chmod +x /usr/local/bin/rex && touch /CODER_glob`,
-      "cd / && export CODER_AGENT_URL=http://x GIT_ASKPASS=/askpass CODER_AGENT_TOKEN=secret TZ=UTC TZDATA=no;",
+      "cd / && export CODER_AGENT_URL=http://x GIT_ASKPASS=/askpass CODER_AGENT_AUTH=token TZ=UTC TZDATA=no;",
     );
     const check = await execContainer(id, ["cat", "/tmp/rex-args"]);
-    for (const name of ["PATH", "CODER_AGENT_URL", "GIT_ASKPASS", "TZ"]) {
+    for (const name of [
+      "PATH",
+      "CODER_AGENT_URL",
+      "CODER_AGENT_AUTH",
+      "GIT_ASKPASS",
+      "TZ",
+    ]) {
       expect(check.stdout).toContain(`--env ${name}`);
     }
-    expect(check.stdout).not.toContain("CODER_AGENT_TOKEN");
     expect(check.stdout).not.toContain("TZDATA");
     expect(check.stdout).not.toContain("CODER_glob");
-    expect(check.stdout).not.toContain("secret");
+    expect(check.stdout).not.toContain("=");
   }, 120000);
 });

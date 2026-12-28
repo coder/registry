@@ -124,7 +124,7 @@ variable "tailscale_allow_tailnet_members" {
 }
 
 variable "server_env" {
-  description = "Environment variables the start script passes to the Rex server with `--env`, so Rex sessions get them as `coder ssh` sessions do. Each entry is a name, or a prefix that ends in `*`. Rex passes only the names, so values stay out of the process list. CODER_AGENT_TOKEN is never passed."
+  description = "Environment variables the start script passes to the Rex server with `--env`, so Rex sessions get them as `coder ssh` sessions do. Each entry is a name, or a prefix that ends in `*`. Rex passes only the names, so values stay out of the process list."
   type        = list(string)
   default     = ["PATH", "CODER_*", "GIT_*"]
   validation {

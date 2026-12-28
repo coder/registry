@@ -52,9 +52,6 @@ fi
 # A new server gets only the variables named with --env, so pass the agent's environment along.
 read -ra ENV_PATTERNS <<< "$${SERVER_ENV}"
 while IFS= read -r name; do
-  case "$${name}" in
-    CODER_AGENT_TOKEN | CODER_AGENT_TOKEN_FILE) continue ;;
-  esac
   for pattern in $${ENV_PATTERNS[@]+"$${ENV_PATTERNS[@]}"}; do
     if [[ "$${pattern}" == *"*" && "$${name}" == "$${pattern%"*"}"* ]] || [ "$${name}" = "$${pattern}" ]; then
       START_ARGS+=(--env "$${name}")

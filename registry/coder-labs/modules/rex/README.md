@@ -126,7 +126,7 @@ module "rex" {
 }
 ```
 
-The module never passes `CODER_AGENT_TOKEN`. A running server keeps its environment, so restart it (`rex server stop`, then restart the workspace) to apply changes.
+A running server keeps its environment, so restart it (`rex server stop`, then restart the workspace) to apply changes.
 
 ### Mac only, on the stable release
 
