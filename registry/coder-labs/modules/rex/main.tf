@@ -123,6 +123,16 @@ variable "tailscale_allow_tailnet_members" {
   default     = false
 }
 
+variable "server_env" {
+  description = "Environment variables the start script passes to the Rex server with `--env`, so Rex sessions get them as `coder ssh` sessions do. Each entry is a name, or a prefix that ends in `*`. Rex passes only the names, so values stay out of the process list. CODER_AGENT_TOKEN is never passed."
+  type        = list(string)
+  default     = ["PATH", "CODER_*", "GIT_*"]
+  validation {
+    condition     = alltrue([for e in var.server_env : can(regex("^[A-Za-z_][A-Za-z0-9_]*\\*?$", e))])
+    error_message = "Each server_env entry must be a variable name, or a name prefix that ends in *, such as GIT_*."
+  }
+}
+
 variable "order" {
   description = "The order of the pairing apps in the workspace UI."
   type        = number
@@ -216,6 +226,7 @@ locals {
     ARG_TS_CONTROL_URL = base64encode(var.tailscale_control_url)
     ARG_TS_TAGS        = join(" ", var.tailscale_tags)
     ARG_TS_ALLOW_ALL   = tostring(var.tailscale_allow_tailnet_members)
+    ARG_SERVER_ENV     = join(" ", var.server_env)
     ARG_MODULE_DIR     = local.module_dir
   })
   tailscale_hostname = var.tailscale_hostname != "" ? var.tailscale_hostname : trimsuffix(substr(lower(replace("${data.coder_workspace_owner.me.name}-${data.coder_workspace.me.name}", "/[^a-zA-Z0-9-]/", "-")), 0, 63), "-")
