@@ -87,6 +87,9 @@ module "code-server" {
 
 Startup coordination is experimental and requires Coder v2.30 or later.
 
+> [!WARNING]
+> Auto-installing workspace recommendations requires `jq` or `python3`. If neither is available, recommendations are skipped and code-server still starts.
+
 ### Pre-configure User Settings
 
 Configure VS Code's [User settings.json](https://code.visualstudio.com/docs/getstarted/settings#_settings-json-file). These settings are merged with any existing user settings on startup:
