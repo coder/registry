@@ -97,7 +97,7 @@ fi
 # Agents need the folder to exist before a session can start in it.
 while IFS= read -r folder; do
   [[ -n $folder ]] || continue
-  [[ $folder != "~/"* ]] || folder="$HOME/$${folder:2}"
+  [[ $folder != \~/* ]] || folder="$HOME/$${folder:2}"
   mkdir -p "$folder" || echo "warning: could not create $folder. Create it before you start a coding session there." >&2
 done <<< "$FOLDER_PATHS"
 
