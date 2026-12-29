@@ -32,7 +32,7 @@ variable "channel" {
 }
 
 variable "folders" {
-  description = "Folders that Linear coding sessions may read and change. Entries must be absolute paths or start with \"~/\"."
+  description = "Folders that Linear coding sessions may read and change. Missing folders are created. Entries must be absolute paths or start with \"~/\"."
   type        = list(string)
   default     = ["~/"]
 
@@ -80,6 +80,7 @@ locals {
     ARG_INSTALL      = tostring(var.install)
     ARG_DOWNLOAD_DIR = "${local.module_directory}/downloads"
     ARG_FOLDERS      = base64encode(jsonencode(var.folders))
+    ARG_FOLDER_PATHS = base64encode(join("\n", var.folders))
   })
   start_script = templatefile("${path.module}/scripts/start.sh.tftpl", {
     ARG_LOG_FILE = "${local.module_directory}/logs/worker.log"

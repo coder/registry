@@ -62,6 +62,8 @@ module "linear_coding_worker" {
 }
 ```
 
+The module creates folders that do not exist yet. Linear lists them under **Sources** when you start a chat, but does not select one for you, so pick the folder before you send the first message.
+
 ## Restricted networks and file systems
 
 The module writes only under the module directory, the worker's own state directory (`~/.linear/local-coding-worker`), and the install directory, which follows `XDG_DATA_HOME` (default `~/.local/share/linear-coding-worker`). The install script does not write to `/tmp`. The worker itself unpacks a native library into `$TMPDIR` (default `/tmp`) each time it starts, so if `/tmp` is not allowed or is mounted `noexec`, set `TMPDIR` on the agent to a writable directory that allows executables.

@@ -37,7 +37,7 @@ describe("linear-coding-worker", () => {
   it("installs the worker and waits for a Linear login", async () => {
     const state = await runTerraformApply(import.meta.dir, {
       agent_id: "test-agent",
-      folders: JSON.stringify(["~/projects"]),
+      folders: JSON.stringify(["~/projects", "~/my code/app", "/no-access"]),
     });
     const run = async (name: string) => {
       const script = findResourceInstance(state, "coder_script", name).script;
@@ -70,7 +70,17 @@ describe("linear-coding-worker", () => {
     ]);
     expect(JSON.parse(settings.stdout).locations.folders).toEqual([
       "~/projects",
+      "~/my code/app",
+      "/no-access",
     ]);
+
+    // A folder the user cannot create must not fail the install.
+    const folders = await execContainer(id, [
+      "bash",
+      "-c",
+      'test -d ~/projects && test -d "$HOME/my code/app" && test ! -e /no-access',
+    ]);
+    expect(folders.exitCode).toBe(0);
 
     // A PID left over from before a restart may now belong to another process.
     await execContainer(id, [

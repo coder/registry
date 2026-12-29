@@ -5,6 +5,7 @@ set -euo pipefail
 CHANNEL='${ARG_CHANNEL}'
 INSTALL='${ARG_INSTALL}'
 FOLDERS=$(echo -n '${ARG_FOLDERS}' | base64 -d)
+FOLDER_PATHS=$(echo -n '${ARG_FOLDER_PATHS}' | base64 -d)
 
 RELEASES_URL='https://releases.linear.app/local-coding-worker'
 DOWNLOAD_DIR="${ARG_DOWNLOAD_DIR}"
@@ -92,6 +93,13 @@ fi
 if [[ -n $${CODER_SCRIPT_BIN_DIR:-} ]]; then
   ln -sf "$BIN" "$CODER_SCRIPT_BIN_DIR/linear-local-coding-worker"
 fi
+
+# Agents need the folder to exist before a session can start in it.
+while IFS= read -r folder; do
+  [[ -n $folder ]] || continue
+  [[ $folder != "~/"* ]] || folder="$HOME/$${folder:2}"
+  mkdir -p "$folder" || echo "warning: could not create $folder. Create it before you start a coding session there." >&2
+done <<< "$FOLDER_PATHS"
 
 "$BIN" settings set /channel "\"$CHANNEL\"" --confirmed > /dev/null
 "$BIN" settings set /locations/folders "$FOLDERS" --confirmed > /dev/null
