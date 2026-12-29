@@ -39,15 +39,61 @@ docker exec -u bbuser browserbox bbx policy check --action downloads
 The checks return exit code 2 for deny. Restart the workspace to start a new session with the policy. The user policy is stored under `data_dir` and persists across container recreation. To deny paste or uploads too, set `featureControls.paste` or `featureControls.uploads` to `deny` in the same policy. See the [policy guide](https://docs.browserbox.io/policy/) for validation, other controls and limits. Test the controls in your own deployment before relying on them.
 
 > [!IMPORTANT]
-> BrowserBox is commercial software (Bring Your Own License / BYOL). This module pulls the official container image and does not start without your own license key and explicit agreement (`accept_agreement = true`) to the [DOSAYGO Terms](https://dosaygo.com/terms.txt) and [BrowserBox License](https://github.com/BrowserBox/BrowserBox/blob/main/LICENSE.md). Obtain a commercial license or a 7-day evaluation at [browserbox.io](https://browserbox.io).
+> BrowserBox is commercial software (Bring Your Own License / BYOL). This module pulls the official container image and does not start without your own license key and explicit agreement (`accept_agreement = true`) to the [DOSAYGO Terms](https://dosaygo.com/terms.txt) and [BrowserBox License](https://github.com/BrowserBox/BrowserBox/blob/main/LICENSE.md). Obtain a commercial license, or start with a 7-day paid evaluation (US$29) or a 14-day organization evaluation, at [browserbox.io/evaluate](https://browserbox.io/evaluate).
 
 ## Requirements
 
 - Terraform 1.9 or newer.
 - An x86_64 Linux workspace with a Docker daemon **running inside the workspace** (the workspace host's own daemon, Docker Engine inside a Sysbox workspace container, or rootless Docker with `docker_host` set to its socket), and at least 4 GB RAM. A daemon on another host is not supported: the container port is published on the workspace's loopback and the license key file and `data_dir` are bind-mounted on the daemon's host.
-- A BrowserBox license key in `license_key_file` (recommended, so the key stays out of Terraform state) or `license_key` (sensitive, injected with `coder_env` as `BROWSERBOX_LICENSE_KEY`).
+- A BrowserBox license key in `license_key_file` (recommended, so the key stays out of Terraform state) or `license_key` (sensitive, but injected with `coder_env` as `BROWSERBOX_LICENSE_KEY`, so every workspace process can read it).
 - Subdomain apps need a wildcard access URL on the Coder deployment (`subdomain = true`, the default).
 - No sudo: the module's install, start and stop scripts do not call `sudo`, and `sudoless = true` (the default) tells BrowserBox to skip its own sudo and renice calls.
+
+## Getting the license key into the workspace
+
+`/run/secrets/browserbox-license.key` in the examples above is a path you choose; nothing creates it for you, and `/run` is root-owned. The module needs no sudo, so use a file in the workspace home. This example takes the key as a sensitive template variable (set it with `coder templates push --variable browserbox_license=...`; `coder_parameter` has no sensitive option) and passes it to one script, which writes it with mode 600. The module's start script fails with "license_key_file is not readable" if the file is missing:
+
+```tf
+variable "browserbox_license" {
+  type      = string
+  sensitive = true
+}
+
+resource "coder_script" "browserbox_license" {
+  count        = data.coder_workspace.me.start_count
+  agent_id     = coder_agent.main.id
+  display_name = "BrowserBox license key"
+  run_on_start = true
+  script       = <<-EOT
+    umask 077
+    printf '%s' '${base64encode(var.browserbox_license)}' | base64 -d > "$HOME/.browserbox-license.key"
+  EOT
+}
+```
+
+Then set `license_key_file = "/home/coder/.browserbox-license.key"` (use your workspace user's home). The key is not set as a workspace environment variable, but any process running as the workspace user can still read the file (and the script while it runs). A key passed this way is also stored in Terraform state; use `license_key_file` with a secret mounted by your own platform if that matters to you. The two scripts are not ordered: if the module's start script runs first it exits with the error above, and restarting the workspace fixes it, because the file then exists.
+
+## Docker inside the workspace
+
+The stock Docker starter template (`coder templates init --id docker`) does **not** work as it is: its workspace container has no Docker daemon. Install [Sysbox](https://github.com/nestybox/sysbox) on the Docker host, run the workspace container with its runtime, and start the daemon in the agent's startup script. The starter's image, `codercom/enterprise-base:ubuntu`, already contains Docker Engine and has its user `coder` in the `docker` group; with another image, install Docker Engine and add the workspace user to the `docker` group (`usermod -aG docker <user>`) when building it. A minimal diff to the starter template:
+
+```diff
+ resource "docker_container" "workspace" {
+   count = data.coder_workspace.me.start_count
+   image = "codercom/enterprise-base:ubuntu"
++  runtime = "sysbox-runc"
++  destroy_grace_seconds = 330
+   ...
+ }
+
+ resource "coder_agent" "main" {
++  startup_script = <<-EOT
++    sudo dockerd >/tmp/dockerd.log 2>&1 &
++  EOT
+ }
+```
+
+Any process running as the workspace user, including an agent, can control this Docker daemon, which is root-level access: this is safe on Sysbox or VM-backed workspaces only. The module itself uses no sudo; the lines above are for starting the daemon only. See [Docker in workspaces](https://coder.com/docs/admin/templates/extending-templates/docker-in-workspaces) for the options Coder supports.
 
 ## Host settings
 
@@ -79,6 +125,8 @@ Not tested: Envbox (Kubernetes only), Sysbox on Kubernetes, rootless Podman, a D
 ## Stopping and the license seat
 
 The container is stopped with `docker stop --time 300` and then removed, both when the workspace stops (a `run_on_stop` script) and before each start. A container that is killed instead of stopped keeps its license seat for several minutes, so a quick restart would be refused. The container has no restart policy: it is started each time the workspace starts.
+
+When Docker runs inside the workspace container, removing that container also takes BrowserBox with it. Set `destroy_grace_seconds = 330` on the workspace's `docker_container` so Terraform tries to stop it first and leaves the stop script time to finish (not tested).
 
 ## Several workspaces
 

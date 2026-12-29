@@ -1,0 +1,7 @@
+# Replace the namespace and ServiceAccount with the dedicated provisioner's identity.
+metadata:
+  name: default
+bindings:
+  - role: editor
+    members:
+      - user:system:serviceaccount:coder:substrate-provisioner
