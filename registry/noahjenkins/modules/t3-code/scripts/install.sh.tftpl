@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MODULE_DIR="$HOME/.coder-modules/noahjenkins/t3-code"
+INSTALL_T3='${INSTALL_T3}'
+T3_VERSION='${T3_VERSION}'
+T3_DOWNLOAD_URL='${T3_DOWNLOAD_URL}'
+T3_HOME=$(printf '%s' '${base64encode(T3_HOME)}' | base64 -d)
+
+case "$T3_HOME" in
+  "") T3_HOME="$HOME/.t3" ;;
+  \~) T3_HOME="$HOME" ;;
+  \~/*) T3_HOME="$HOME/$${T3_HOME#\~/}" ;;
+esac
+export T3CODE_HOME="$T3_HOME"
+
+mkdir -p "$MODULE_DIR/bin" "$MODULE_DIR/scripts" "$MODULE_DIR/logs"
+
+fetch() {
+  if command -v curl > /dev/null 2>&1; then
+    curl --fail --silent --show-error --location --retry 3 --output "$2" "$1"
+  elif command -v wget > /dev/null 2>&1; then
+    wget --quiet --tries=3 --output-document="$2" "$1"
+  else
+    echo "curl or wget is required to download $1." >&2
+    return 1
+  fi
+}
+
+sha256() {
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+platform="$(uname -s) $(uname -m)"
+case "$platform" in
+  "Linux x86_64" | "Linux amd64") T3_PLATFORM=linux-x64 ;;
+  "Linux aarch64" | "Linux arm64") T3_PLATFORM=linux-arm64 ;;
+  *)
+    echo "T3 Code has no build for $platform. Supported: Linux x86_64 and arm64." >&2
+    exit 1
+    ;;
+esac
+
+install_t3() {
+  if [ "$T3_VERSION" = latest ]; then
+    if [ "$T3_DOWNLOAD_URL" != https://github.com/pingdotgg/t3code/releases/download ]; then
+      echo "Set t3_version to a release number when t3_download_url points at a mirror." >&2
+      exit 1
+    fi
+    local latest_url
+    latest_url=$(curl --fail --silent --location --output /dev/null --write-out '%%{url_effective}' \
+      https://github.com/pingdotgg/t3code/releases/latest)
+    T3_VERSION=$${latest_url##*/v}
+    echo "Resolved the latest T3 Code release to $T3_VERSION."
+  fi
+
+  # The npm `t3` launcher uses the same layout, so `t3` installed either way
+  # shares one runtime cache under T3CODE_HOME.
+  local dest="$T3_HOME/runtime/versions/$T3_VERSION"
+  if [ "$(cat "$dest/.install-complete" 2> /dev/null)" = "$T3_VERSION" ]; then
+    echo "T3 Code $T3_VERSION is already installed."
+  else
+    local archive="t3-$T3_VERSION-$T3_PLATFORM.tar.gz"
+    local base="$T3_DOWNLOAD_URL/v$T3_VERSION"
+    local staging
+    mkdir -p "$(dirname "$dest")"
+    # Remove staging folders left by an interrupted install.
+    rm -rf "$dest".staging-*
+    staging=$(mktemp -d "$dest.staging-XXXXXX")
+
+    echo "Downloading T3 Code $T3_VERSION for $T3_PLATFORM..."
+    fetch "$base/SHA256SUMS" "$staging/SHA256SUMS"
+    fetch "$base/$archive" "$staging/$archive"
+    local expected
+    expected=$(awk -v f="$archive" '{ name = $2; sub(/^\*/, "", name) } name == f { print tolower($1) }' "$staging/SHA256SUMS")
+    if [ -z "$expected" ]; then
+      echo "$archive is not listed in the release's SHA256SUMS." >&2
+      exit 1
+    fi
+    if [ "$(sha256 "$staging/$archive")" != "$expected" ]; then
+      echo "Checksum mismatch for $archive." >&2
+      exit 1
+    fi
+    tar -xzf "$staging/$archive" -C "$staging" --strip-components=1
+    rm -f "$staging/$archive" "$staging/SHA256SUMS"
+    if ! "$staging/t3" --version > /dev/null 2>&1; then
+      echo "The T3 Code executable does not run here. T3 Code requires glibc; musl-based images such as Alpine are not supported." >&2
+      exit 1
+    fi
+    printf '%s\n' "$T3_VERSION" > "$staging/.install-complete"
+    rm -rf "$dest"
+    mv "$staging" "$dest"
+    echo "Installed T3 Code $T3_VERSION."
+  fi
+  ln -sfn "$dest/t3" "$MODULE_DIR/bin/t3"
+}
+
+if [ "$INSTALL_T3" = true ]; then
+  install_t3
+else
+  existing=$(command -v t3 || true)
+  if [ -z "$existing" ]; then
+    echo "install_t3 is false, but no t3 command is on PATH." >&2
+    exit 1
+  fi
+  ln -sfn "$existing" "$MODULE_DIR/bin/t3"
+  echo "Using the existing t3 at $existing."
+fi
+
+# Expose `t3` in terminals without replacing a t3 the user installed.
+if ! command -v t3 > /dev/null 2>&1 && [ ! -e "$HOME/.local/bin/t3" ]; then
+  mkdir -p "$HOME/.local/bin"
+  ln -s "$MODULE_DIR/bin/t3" "$HOME/.local/bin/t3"
+fi
+
+printf '%s' '${base64encode(LAUNCHER_SCRIPT)}' | base64 -d > "$MODULE_DIR/scripts/launcher.py"
+printf '%s' '${base64encode(PAIR_SCRIPT)}' | base64 -d > "$MODULE_DIR/scripts/pair.sh"
+printf '%s' '${base64encode(CONNECT_SCRIPT)}' | base64 -d > "$MODULE_DIR/scripts/connect.sh"
+chmod +x "$MODULE_DIR/scripts/launcher.py" "$MODULE_DIR/scripts/pair.sh" "$MODULE_DIR/scripts/connect.sh"
+
+# The start, pair, and T3 Connect scripts source this file, so the data
+# directory and PATH are resolved in one place.
+{
+  printf 'export T3CODE_HOME=%q\n' "$T3_HOME"
+  printf 'export PATH=%q:"$PATH"\n' "$MODULE_DIR/bin"
+} > "$MODULE_DIR/env.sh"
