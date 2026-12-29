@@ -144,5 +144,5 @@ There is no Public internet profile, because OpenShell 0.1.5 has no rule for any
 - If the launcher container exits, Kubernetes restarts it, and it replaces the sandbox. The home stays, but running programs stop.
 - Without Kata, the sandbox shares the node kernel, with Landlock and seccomp only.
 - An allowed host that stores user content, such as GitHub, can receive data from the workspace.
-- With the AI Gateway on, each start gives the workspace a new Coder token with only the `user:read_personal` scope, which the AI Gateway accepts. Code in the workspace can use it for AI requests. Coder cannot revoke it on stop, so it stays valid until the default token lifetime ends, and it shows in the owner's token list as `ai-gateway-<workspace>-<time>`.
+- With the AI Gateway on, each start gives the workspace a new Coder token with only the `user:read_personal` scope, which the AI Gateway accepts. Code in the workspace can use it for AI requests. Coder cannot revoke it on stop, so it stays valid until the default token lifetime ends, and it shows in the owner's token list as `ai-gateway-<workspace>-<time>`. Coder 2.34.25, 2.38.14, 2.39.8, 2.40.3, and later require the `coder:all`, `user:*`, or `user:read_personal` scope on the AI Gateway, so this token keeps working.
 - No root, no Docker, IPv4 only.

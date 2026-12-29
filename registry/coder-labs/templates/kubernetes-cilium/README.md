@@ -97,5 +97,5 @@ kubectl -n kube-system exec ds/cilium -c cilium-agent -- \
 - If the Coder access URL resolves to a private address, set `coder_egress_cidrs`, or the deny rule blocks it.
 - No kernel isolation unless you list gVisor or Kata. A kernel bug or container escape reaches the node and the other Pods on it.
 - Each prebuild is a running Pod, so it costs the same as a running workspace.
-- With the AI Gateway on, each start gives the workspace a new Coder token with only the `user:read_personal` scope, which the AI Gateway accepts. Code in the workspace can use it for AI requests. Coder cannot revoke it on stop, so it stays valid until the default token lifetime ends, and it shows in the owner's token list as `ai-gateway-<workspace>-<time>`.
+- With the AI Gateway on, each start gives the workspace a new Coder token with only the `user:read_personal` scope, which the AI Gateway accepts. Code in the workspace can use it for AI requests. Coder cannot revoke it on stop, so it stays valid until the default token lifetime ends, and it shows in the owner's token list as `ai-gateway-<workspace>-<time>`. Coder 2.34.25, 2.38.14, 2.39.8, 2.40.3, and later require the `coder:all`, `user:*`, or `user:read_personal` scope on the AI Gateway, so this token keeps working.
 - No root, no Docker, IPv4 only.
