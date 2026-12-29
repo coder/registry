@@ -310,6 +310,33 @@ run "rejects_a_bad_server_env" {
   expect_failures = [var.server_env]
 }
 
+run "start_command_prefix_is_passed" {
+  command = plan
+
+  variables {
+    agent_id             = "example-agent-id"
+    start_command_prefix = ["systemd-run", "--slice=a b", "--"]
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "START_PREFIX_B64='${base64encode("systemd-run")} ${base64encode("--slice=a b")} ${base64encode("--")}'")
+    error_message = "start_command_prefix must reach the start script one argument at a time"
+  }
+}
+
+run "no_prefix_by_default" {
+  command = plan
+
+  variables {
+    agent_id = "example-agent-id"
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "START_PREFIX_B64=''")
+    error_message = "By default rex server start runs with no prefix"
+  }
+}
+
 run "rejects_a_bad_tailscale_tag" {
   command = plan
 
