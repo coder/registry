@@ -133,6 +133,12 @@ variable "server_env" {
   }
 }
 
+variable "start_command_prefix" {
+  description = "A command and its arguments to run `rex server start` under, such as `systemd-run --user --scope ... --`. The server and its sessions then run there instead of in the Coder agent's process tree. Empty to run `rex server start` directly."
+  type        = list(string)
+  default     = []
+}
+
 variable "order" {
   description = "The order of the pairing apps in the workspace UI."
   type        = number
@@ -227,6 +233,7 @@ locals {
     ARG_TS_TAGS        = join(" ", var.tailscale_tags)
     ARG_TS_ALLOW_ALL   = tostring(var.tailscale_allow_tailnet_members)
     ARG_SERVER_ENV     = join(" ", var.server_env)
+    ARG_START_PREFIX   = join(" ", [for a in var.start_command_prefix : base64encode(a)])
     ARG_MODULE_DIR     = local.module_dir
   })
   tailscale_hostname = var.tailscale_hostname != "" ? var.tailscale_hostname : trimsuffix(substr(lower(replace("${data.coder_workspace_owner.me.name}-${data.coder_workspace.me.name}", "/[^a-zA-Z0-9-]/", "-")), 0, 63), "-")

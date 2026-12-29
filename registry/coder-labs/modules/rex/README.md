@@ -14,7 +14,7 @@ Pick up your workspace from your phone, your MacBook, or any other machine. [Rex
 module "rex" {
   count    = data.coder_workspace.me.start_count
   source   = "registry.coder.com/coder-labs/rex/coder"
-  version  = "1.1.0"
+  version  = "1.2.0"
   agent_id = coder_agent.main.id
 }
 ```
@@ -62,7 +62,7 @@ If your devices are on a tailnet, Rex can join it too, and phones and Macs reach
 module "rex" {
   count    = data.coder_workspace.me.start_count
   source   = "registry.coder.com/coder-labs/rex/coder"
-  version  = "1.1.0"
+  version  = "1.2.0"
   agent_id = coder_agent.main.id
   pairing  = ["relay", "tailscale"]
 }
@@ -104,7 +104,7 @@ Rex keys saved sessions by the machine ID, which can change when a workspace con
 module "rex" {
   count        = data.coder_workspace.me.start_count
   source       = "registry.coder.com/coder-labs/rex/coder"
-  version      = "1.1.0"
+  version      = "1.2.0"
   agent_id     = coder_agent.main.id
   skill_agents = ["claude"]
 }
@@ -120,13 +120,29 @@ The Rex server gives its sessions only the variables that the module names with 
 module "rex" {
   count      = data.coder_workspace.me.start_count
   source     = "registry.coder.com/coder-labs/rex/coder"
-  version    = "1.1.0"
+  version    = "1.2.0"
   agent_id   = coder_agent.main.id
   server_env = ["PATH", "CODER_*", "GIT_*", "TZ", "LANG", "LC_*"]
 }
 ```
 
 A running server keeps its environment, so restart it (`rex server stop`, then restart the workspace) to apply changes.
+
+### Run Rex in a systemd slice
+
+To keep Rex sessions out of the Coder agent's process tree, for example in a slice with a memory cap, run `rex server start` under a command prefix:
+
+```tf
+module "rex" {
+  count                = data.coder_workspace.me.start_count
+  source               = "registry.coder.com/coder-labs/rex/coder"
+  version              = "1.2.0"
+  agent_id             = coder_agent.main.id
+  start_command_prefix = ["systemd-run", "--user", "--scope", "--slice=workload.slice", "-p", "OOMPolicy=continue", "--quiet", "--"]
+}
+```
+
+The prefix applies only to the server that the module starts. If that server stops, a `rex` client that starts a new one does not use the prefix.
 
 ### Mac only, on the stable release
 
@@ -136,7 +152,7 @@ Pairing through Rex's relays needs Rex 1.0.2, which is a preview build today. To
 module "rex" {
   count       = data.coder_workspace.me.start_count
   source      = "registry.coder.com/coder-labs/rex/coder"
-  version     = "1.1.0"
+  version     = "1.2.0"
   agent_id    = coder_agent.main.id
   rex_version = "1.0.1"
   pairing     = []
@@ -151,7 +167,7 @@ If your image already has Rex, the module can skip the download and use the `rex
 module "rex" {
   count       = data.coder_workspace.me.start_count
   source      = "registry.coder.com/coder-labs/rex/coder"
-  version     = "1.1.0"
+  version     = "1.2.0"
   agent_id    = coder_agent.main.id
   install_rex = false
 }
@@ -165,7 +181,7 @@ The module checks that it is Superlogical Rex, not the unrelated `rex` that some
 module "rex" {
   count           = data.coder_workspace.me.start_count
   source          = "registry.coder.com/coder-labs/rex/coder"
-  version         = "1.1.0"
+  version         = "1.2.0"
   agent_id        = coder_agent.main.id
   rex_version     = "1.0.2-preview.3"
   download_url    = "https://mirror.example.com/rex/1.0.2-preview.3/rex-linux-amd64.tar.gz"
@@ -179,7 +195,7 @@ module "rex" {
 module "rex" {
   count       = data.coder_workspace.me.start_count
   source      = "registry.coder.com/coder-labs/rex/coder"
-  version     = "1.1.0"
+  version     = "1.2.0"
   agent_id    = coder_agent.main.id
   rex_version = "latest"
   channel     = "preview"

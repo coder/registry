@@ -211,4 +211,40 @@ describe("rex", async () => {
     expect(check.stdout).not.toContain("CODER_glob");
     expect(check.stdout).not.toContain("=");
   }, 120000);
+
+  it("runs rex server start under the prefix", async () => {
+    const fake = [
+      "#!/bin/sh",
+      'case "$1" in version) echo "rex 9.9.9" ;; esac',
+      '[ "$1 $2" = "server start" ] && echo "$@" > /tmp/rex-args',
+      "exit 0",
+    ].join("\n");
+    const wrap = [
+      "#!/bin/sh",
+      'printf "%s|" "$@" > /tmp/wrap-args',
+      'while [ "$1" != -- ]; do shift; done',
+      "shift",
+      'exec "$@"',
+    ].join("\n");
+    const install = (path: string, body: string) =>
+      `printf '%s\\n' '${body.replace(/'/g, "'\\''")}' > ${path} && chmod +x ${path}`;
+    const { id } = await runModule(
+      {
+        install_rex: "false",
+        setup_skill: "false",
+        pairing: "[]",
+        server_env: "[]",
+        start_command_prefix: '["/usr/local/bin/wrap", "--slice=a b", "--"]',
+      },
+      "debian:bookworm-slim",
+      `${install("/usr/local/bin/rex", fake)} && ${install("/usr/local/bin/wrap", wrap)}`,
+    );
+    const check = await execContainer(id, [
+      "sh",
+      "-c",
+      "cat /tmp/wrap-args; echo; cat /tmp/rex-args",
+    ]);
+    expect(check.stdout).toContain("--slice=a b|--|rex|server|start|");
+    expect(check.stdout).toContain("server start");
+  }, 120000);
 });

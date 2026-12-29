@@ -13,6 +13,7 @@ TS_CONTROL_URL=$(echo -n '${ARG_TS_CONTROL_URL}' | base64 -d)
 TS_TAGS='${ARG_TS_TAGS}'
 TS_ALLOW_ALL='${ARG_TS_ALLOW_ALL}'
 SERVER_ENV='${ARG_SERVER_ENV}'
+START_PREFIX_B64='${ARG_START_PREFIX}'
 MODULE_DIR="${ARG_MODULE_DIR}"
 
 export PATH="$${HOME}/.local/bin:$${PATH}"
@@ -60,9 +61,14 @@ while IFS= read -r name; do
   done
 done < <(compgen -e)
 
+START_PREFIX=()
+for arg in $${START_PREFIX_B64}; do
+  START_PREFIX+=("$(echo -n "$${arg}" | base64 -d)")
+done
+
 # Containers have no systemd, and a server that a client starts exits after the last client leaves,
 # so start a persistent server here.
-rex server start $${START_ARGS[@]+"$${START_ARGS[@]}"}
+$${START_PREFIX[@]+"$${START_PREFIX[@]}"} rex server start $${START_ARGS[@]+"$${START_ARGS[@]}"}
 if [ -n "$${TS_KEY_FILE}" ]; then
   rm -f "$${TS_KEY_FILE}"
   trap - EXIT
