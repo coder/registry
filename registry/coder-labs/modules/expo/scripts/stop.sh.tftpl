@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+ARG_WORKDIR=$(echo -n '${ARG_WORKDIR}' | base64 -d)
+ARG_SIMULATORS='${ARG_SIMULATORS}'
+
+MODULE_DIR="$HOME/.coder-modules/coder-labs/expo"
+LAUNCHER="$${MODULE_DIR}/simulator-launcher.js"
+
+if [ ! -f "$${LAUNCHER}" ] || ! command -v node > /dev/null 2>&1 || [ -z "$${ARG_WORKDIR}" ]; then
+  exit 0
+fi
+
+echo "Stopping this workspace's Expo Simulators sessions."
+PROJECT_DIR="$${ARG_WORKDIR}" \
+  MODULE_DIR="$${MODULE_DIR}" \
+  PLATFORMS="$${ARG_SIMULATORS}" \
+  node "$${LAUNCHER}" stop-all

@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+command_exists() {
+  command -v "$1" > /dev/null 2>&1
+}
+
+ARG_INSTALL_EAS_CLI='${ARG_INSTALL_EAS_CLI}'
+ARG_EAS_CLI_VERSION=$(echo -n '${ARG_EAS_CLI_VERSION}' | base64 -d)
+ARG_WORKDIR=$(echo -n '${ARG_WORKDIR}' | base64 -d)
+ARG_AGENT_SKILLS='${ARG_AGENT_SKILLS}'
+ARG_SKILLS_ARCHIVE=$(echo -n '${ARG_SKILLS_ARCHIVE}' | base64 -d)
+ARG_NPM_REGISTRY=$(echo -n '${ARG_NPM_REGISTRY}' | base64 -d)
+ARG_HELPER_SCRIPT='${ARG_HELPER_SCRIPT}'
+ARG_LAUNCHER_SCRIPT='${ARG_LAUNCHER_SCRIPT}'
+
+MODULE_DIR="$HOME/.coder-modules/coder-labs/expo"
+BIN_DIR="$${MODULE_DIR}/bin"
+
+echo "--------------------------------"
+printf "install_eas_cli: %s\n" "$${ARG_INSTALL_EAS_CLI}"
+printf "eas_cli_version: %s\n" "$${ARG_EAS_CLI_VERSION}"
+printf "workdir: %s\n" "$${ARG_WORKDIR:-<unset>}"
+printf "agent_skills: %s\n" "$${ARG_AGENT_SKILLS:-<none>}"
+printf "agent_skills_archive_url: %s\n" "$${ARG_SKILLS_ARCHIVE}"
+printf "npm_registry: %s\n" "$${ARG_NPM_REGISTRY:-<npm default>}"
+printf "EXPO_TOKEN: %s\n" "$([ -n "$${EXPO_TOKEN:-}" ] && echo set || echo "not set")"
+echo "--------------------------------"
+
+link_into_script_bin() {
+  local target="$1" name="$2"
+  if [ -n "$${CODER_SCRIPT_BIN_DIR:-}" ]; then
+    mkdir -p "$${CODER_SCRIPT_BIN_DIR}"
+    ln -sf "$${target}" "$${CODER_SCRIPT_BIN_DIR}/$${name}"
+    echo "Linked $${CODER_SCRIPT_BIN_DIR}/$${name} -> $${target}"
+  fi
+}
+
+install_helper() {
+  mkdir -p "$${BIN_DIR}"
+  echo -n "$${ARG_HELPER_SCRIPT}" | base64 -d > "$${BIN_DIR}/coder-expo"
+  chmod +x "$${BIN_DIR}/coder-expo"
+  echo "Installed $${BIN_DIR}/coder-expo"
+  link_into_script_bin "$${BIN_DIR}/coder-expo" coder-expo
+  if [ -n "$${ARG_LAUNCHER_SCRIPT}" ]; then
+    echo -n "$${ARG_LAUNCHER_SCRIPT}" | base64 -d > "$${MODULE_DIR}/simulator-launcher.js"
+    echo "Installed $${MODULE_DIR}/simulator-launcher.js"
+  fi
+}
+
+install_eas_cli() {
+  if [ "$${ARG_INSTALL_EAS_CLI}" != "true" ]; then
+    echo "Skipping EAS CLI installation."
+    return 0
+  fi
+  if ! command_exists npm; then
+    echo "WARNING: npm was not found, so EAS CLI was not installed. Add Node.js to the image to use eas." >&2
+    return 0
+  fi
+
+  local package="eas-cli@$${ARG_EAS_CLI_VERSION}"
+  local npm_args=(--global --no-fund --no-audit)
+  if [ -n "$${ARG_NPM_REGISTRY}" ]; then
+    npm_args+=(--registry "$${ARG_NPM_REGISTRY}")
+  fi
+  local prefix
+  prefix=$(npm config get prefix)
+  if [ ! -w "$${prefix}/lib" ] && { [ -e "$${prefix}/lib" ] || [ ! -w "$${prefix}" ]; }; then
+    # The global prefix belongs to root, so install under the module directory
+    # and expose the binary on PATH through the agent's script bin directory.
+    prefix="$${MODULE_DIR}/npm-global"
+    npm_args+=(--prefix "$${prefix}")
+  fi
+  local eas_bin="$${prefix}/bin/eas"
+
+  # A pinned version that is already installed, for example in a persistent
+  # home directory, needs no network access.
+  if [ -x "$${eas_bin}" ] && "$${eas_bin}" --version 2> /dev/null | grep -qF "eas-cli/$${ARG_EAS_CLI_VERSION} "; then
+    echo "$${package} is already installed in $${prefix}"
+  else
+    echo "Installing $${package} into $${prefix}"
+    if ! npm install "$${npm_args[@]}" "$${package}"; then
+      echo "WARNING: could not install $${package}." >&2
+    fi
+  fi
+  if [ ! -x "$${eas_bin}" ]; then
+    echo "WARNING: EAS CLI is not available." >&2
+    return 0
+  fi
+  if [ "$${prefix}" = "$${MODULE_DIR}/npm-global" ]; then
+    link_into_script_bin "$${eas_bin}" eas
+  fi
+  echo "EAS CLI version: $("$${eas_bin}" --version)"
+}
+
+install_agent_skills() {
+  if [ -z "$${ARG_AGENT_SKILLS}" ]; then
+    return 0
+  fi
+  if ! command_exists curl || ! command_exists tar; then
+    echo "WARNING: curl and tar are required to install Expo agent skills. Skipping." >&2
+    return 0
+  fi
+
+  local tmp
+  tmp=$(mktemp -d)
+  # shellcheck disable=SC2064
+  trap "rm -rf '$${tmp}'" RETURN
+
+  if ! curl -fsSL "$${ARG_SKILLS_ARCHIVE}" | tar -xz -C "$${tmp}"; then
+    echo "WARNING: could not download $${ARG_SKILLS_ARCHIVE}. Expo agent skills were not installed." >&2
+    return 0
+  fi
+
+  # Coder Agents scans ~/.coder/skills, Claude Code reads ~/.claude/skills, and
+  # Codex and other agents read ~/.agents/skills. Copies, not symlinks, because
+  # agents refuse skill links that leave their scan root.
+  local destinations=("$HOME/.coder/skills" "$HOME/.claude/skills" "$HOME/.agents/skills")
+  local skill src dest
+  for skill in $${ARG_AGENT_SKILLS}; do
+    # The archive unpacks to skills-<ref>/plugins/<plugin>/skills/<skill>.
+    src=$(find "$${tmp}" -mindepth 5 -maxdepth 5 -type d -path "*/plugins/*/skills/$${skill}" | head -n 1)
+    if [ -z "$${src}" ] || [ ! -f "$${src}/SKILL.md" ]; then
+      echo "WARNING: skill '$${skill}' was not found in $${ARG_SKILLS_ARCHIVE}." >&2
+      continue
+    fi
+    for dest in "$${destinations[@]}"; do
+      mkdir -p "$${dest}"
+      rm -rf "$${dest:?}/$${skill}"
+      cp -R "$${src}" "$${dest}/$${skill}"
+    done
+    echo "Installed Expo skill '$${skill}' for Coder Agents, Claude Code and ~/.agents/skills."
+  done
+}
+
+# eas-cli writes the Expo Simulators session token to .env.eas-simulator in the
+# project, so keep it out of commits. `coder-expo start` and the simulator
+# launcher repeat this for projects that appear later.
+exclude_simulator_env() {
+  if [ -n "$${ARG_WORKDIR}" ] && [ -d "$${ARG_WORKDIR}" ]; then
+    "$${BIN_DIR}/coder-expo" exclude-env "$${ARG_WORKDIR}"
+  fi
+}
+
+install_helper
+install_eas_cli
+install_agent_skills
+exclude_simulator_env
+
+echo "Expo module installed. Run 'coder-expo --help' to get started."
