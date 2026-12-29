@@ -177,4 +177,38 @@ describe("rex", async () => {
     expect(check.stdout).toContain("tskey-test");
     expect(check.stdout).not.toContain("KEY_FILE_LEFT");
   }, 120000);
+
+  it("passes the agent environment to the server", async () => {
+    const fake = [
+      "#!/bin/sh",
+      'case "$1" in version) echo "rex 9.9.9" ;; esac',
+      '[ "$1 $2" = "server start" ] && echo "$@" > /tmp/rex-args',
+      "exit 0",
+    ].join("\n");
+    const { id } = await runModule(
+      {
+        install_rex: "false",
+        setup_skill: "false",
+        pairing: "[]",
+        server_env: '["PATH", "CODER_*", "GIT_*", "TZ"]',
+      },
+      "debian:bookworm-slim",
+      // A file that CODER_* would match as a glob in the working directory.
+      `printf '%s\\n' '${fake.replace(/'/g, "'\\''")}' > /usr/local/bin/rex && chmod +x /usr/local/bin/rex && touch /CODER_glob`,
+      "cd / && export CODER_AGENT_URL=http://x GIT_ASKPASS=/askpass CODER_AGENT_AUTH=token TZ=UTC TZDATA=no;",
+    );
+    const check = await execContainer(id, ["cat", "/tmp/rex-args"]);
+    for (const name of [
+      "PATH",
+      "CODER_AGENT_URL",
+      "CODER_AGENT_AUTH",
+      "GIT_ASKPASS",
+      "TZ",
+    ]) {
+      expect(check.stdout).toContain(`--env ${name}`);
+    }
+    expect(check.stdout).not.toContain("TZDATA");
+    expect(check.stdout).not.toContain("CODER_glob");
+    expect(check.stdout).not.toContain("=");
+  }, 120000);
 });

@@ -272,6 +272,44 @@ run "rejects_unknown_pairing" {
   expect_failures = [var.pairing]
 }
 
+run "server_env_is_passed" {
+  command = plan
+
+  variables {
+    agent_id   = "example-agent-id"
+    server_env = ["TZ", "LC_*"]
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "SERVER_ENV='TZ LC_*'")
+    error_message = "server_env must reach the start script"
+  }
+}
+
+run "default_server_env" {
+  command = plan
+
+  variables {
+    agent_id = "example-agent-id"
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "SERVER_ENV='PATH CODER_* GIT_*'")
+    error_message = "By default the module passes PATH, CODER_*, and GIT_*"
+  }
+}
+
+run "rejects_a_bad_server_env" {
+  command = plan
+
+  variables {
+    agent_id   = "example-agent-id"
+    server_env = ["FOO'; rm -rf ~; '"]
+  }
+
+  expect_failures = [var.server_env]
+}
+
 run "rejects_a_bad_tailscale_tag" {
   command = plan
 

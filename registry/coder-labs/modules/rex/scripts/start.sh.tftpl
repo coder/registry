@@ -12,6 +12,7 @@ TS_HOSTNAME='${ARG_TS_HOSTNAME}'
 TS_CONTROL_URL=$(echo -n '${ARG_TS_CONTROL_URL}' | base64 -d)
 TS_TAGS='${ARG_TS_TAGS}'
 TS_ALLOW_ALL='${ARG_TS_ALLOW_ALL}'
+SERVER_ENV='${ARG_SERVER_ENV}'
 MODULE_DIR="${ARG_MODULE_DIR}"
 
 export PATH="$${HOME}/.local/bin:$${PATH}"
@@ -48,6 +49,17 @@ if [ "$${TAILSCALE}" = "true" ]; then
     START_ARGS+=(--tailscale-auth-key-file "$${TS_KEY_FILE}")
   fi
 fi
+# A new server gets only the variables named with --env, so pass the agent's environment along.
+read -ra ENV_PATTERNS <<< "$${SERVER_ENV}"
+while IFS= read -r name; do
+  for pattern in $${ENV_PATTERNS[@]+"$${ENV_PATTERNS[@]}"}; do
+    if [[ "$${pattern}" == *"*" && "$${name}" == "$${pattern%"*"}"* ]] || [ "$${name}" = "$${pattern}" ]; then
+      START_ARGS+=(--env "$${name}")
+      break
+    fi
+  done
+done < <(compgen -e)
+
 # Containers have no systemd, and a server that a client starts exits after the last client leaves,
 # so start a persistent server here.
 rex server start $${START_ARGS[@]+"$${START_ARGS[@]}"}
