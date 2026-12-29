@@ -189,6 +189,50 @@ ba
 s/,[^]}"]*([]}])/\1/g'
 }
 
+# Parse recommended extension IDs from .vscode/extensions.json or .code-workspace.
+# Uses jq if available, falls back to python3. Returns 2 if neither is installed.
+parse_recommendations() {
+  local file="$1"
+  local is_workspace="$2"
+
+  if command -v jq > /dev/null 2>&1; then
+    local query='if type == "object" and (.recommendations | type == "array") then .recommendations[] | strings else empty end'
+    if [ "$is_workspace" = true ]; then
+      query='if type == "object" and (.extensions | type == "object") and (.extensions.recommendations | type == "array") then .extensions.recommendations[] | strings else empty end'
+    fi
+    strip_jsonc_for_extensions "$file" | jq -r "$query" 2> /dev/null
+    return $?
+  fi
+
+  if command -v python3 > /dev/null 2>&1; then
+    strip_jsonc_for_extensions "$file" | python3 -c '
+import json, sys
+raw = sys.stdin.read().strip()
+if not raw:
+    sys.exit(0)
+try:
+    data = json.loads(raw)
+except ValueError:
+    sys.exit(1)
+if not isinstance(data, dict):
+    sys.exit(0)
+if sys.argv[1] == "true":
+    exts = data.get("extensions")
+    recs = exts.get("recommendations") if isinstance(exts, dict) else []
+else:
+    recs = data.get("recommendations")
+if not isinstance(recs, list):
+    sys.exit(0)
+for ext in recs:
+    if isinstance(ext, str):
+        print(ext)
+' "$is_workspace"
+    return $?
+  fi
+
+  return 2
+}
+
 if [ "${AUTO_INSTALL_EXTENSIONS}" = true ]; then
   PRE_AUTO_INSTALL_EXTENSIONS_SCRIPT_B64='${PRE_AUTO_INSTALL_EXTENSIONS_SCRIPT_B64}'
   if [ -n "$PRE_AUTO_INSTALL_EXTENSIONS_SCRIPT_B64" ]; then
@@ -202,17 +246,12 @@ if [ "${AUTO_INSTALL_EXTENSIONS}" = true ]; then
     fi
   fi
 
-  if ! command -v jq > /dev/null; then
-    echo "jq is required to install extensions from a workspace file."
-    exit 0
-  fi
-
   RECOMMENDATIONS_FILE=""
-  RECOMMENDATIONS_QUERY='(.recommendations // [])[]'
+  IS_WORKSPACE=false
   if [ -n "${WORKSPACE}" ]; then
     if [ -f "${WORKSPACE}" ]; then
       RECOMMENDATIONS_FILE="${WORKSPACE}"
-      RECOMMENDATIONS_QUERY='(.extensions.recommendations // [])[]'
+      IS_WORKSPACE=true
     else
       echo "⚠️ Workspace file ${WORKSPACE} not found, skipping extension recommendations."
     fi
@@ -227,15 +266,21 @@ if [ "${AUTO_INSTALL_EXTENSIONS}" = true ]; then
   fi
 
   if [ -n "$RECOMMENDATIONS_FILE" ]; then
-    printf "🧩 Installing extensions from %s...\n" "$RECOMMENDATIONS_FILE"
-    # Strip JSONC comments and trailing commas before parsing with jq
-    extensions=$(strip_jsonc_for_extensions "$RECOMMENDATIONS_FILE" | jq -r "$RECOMMENDATIONS_QUERY")
-    for extension in $extensions; do
-      if extension_installed "$extension"; then
-        continue
-      fi
-      $CODE_SERVER "$EXTENSION_ARG" --force --install-extension "$extension"
-    done
+    parse_rc=0
+    extensions=$(parse_recommendations "$RECOMMENDATIONS_FILE" "$IS_WORKSPACE") || parse_rc=$?
+    if [ "$parse_rc" -eq 2 ]; then
+      echo "Warning: jq or python3 is required to install extensions from a workspace file. Skipping extension recommendations."
+    elif [ "$parse_rc" -ne 0 ]; then
+      printf "Warning: Failed to parse %s. Skipping extension recommendations.\n" "$RECOMMENDATIONS_FILE"
+    else
+      printf "🧩 Installing extensions from %s...\n" "$RECOMMENDATIONS_FILE"
+      for extension in $extensions; do
+        if extension_installed "$extension"; then
+          continue
+        fi
+        $CODE_SERVER "$EXTENSION_ARG" --force --install-extension "$extension"
+      done
+    fi
   fi
 fi
 

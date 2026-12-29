@@ -20,19 +20,24 @@ import {
 setDefaultTimeout(2 * 60 * 1000);
 
 // Mock code-server CLI that records every `--install-extension <id>` call as
-// "INSTALLED:<id>" on stdout so tests can assert which extensions the script
-// tried to install. `--list-extensions` returns nothing (no cached extensions).
+// "INSTALLED:<id>" on stdout and logs "SERVER_STARTED" when launched as the
+// background server. `--list-extensions` returns nothing (no cached extensions).
 const MOCK_CODE_SERVER = `#!/bin/bash
 if [ "$1" = "--list-extensions" ]; then
   exit 0
 fi
 prev=""
+found_install=false
 for arg in "$@"; do
   if [ "$prev" = "--install-extension" ]; then
     echo "INSTALLED:$arg"
+    found_install=true
   fi
   prev="$arg"
 done
+if [ "$found_install" = false ]; then
+  echo "SERVER_STARTED"
+fi
 exit 0`;
 
 // A .vscode/extensions.json exercising every JSONC feature the stripper must
@@ -383,6 +388,137 @@ JSONCEOF`,
     expect(result.stdout).toContain("Installing extensions from");
     expect(result.stdout).not.toContain("INSTALLED:");
     expect(result.stderr).not.toContain("jq: error");
+  });
+
+  const runAutoInstallWithMock = async (
+    image: string,
+    vars: Record<string, string | boolean>,
+    setupScript: string,
+  ) => {
+    const state = await runTerraformApply(import.meta.dir, {
+      agent_id: "foo",
+      use_cached: true,
+      auto_install_extensions: true,
+      ...vars,
+    });
+
+    const containerId = await runContainer(image);
+    cleanupContainers.push(containerId);
+
+    const setupResult = await execContainer(containerId, [
+      "bash",
+      "-c",
+      `mkdir -p /tmp/code-server/bin && cat > /tmp/code-server/bin/code-server << 'MOCKEOF'
+${MOCK_CODE_SERVER}
+MOCKEOF
+chmod +x /tmp/code-server/bin/code-server
+${setupScript}`,
+    ]);
+    if (setupResult.exitCode !== 0) {
+      console.log(setupResult.stdout);
+      console.log(setupResult.stderr);
+    }
+    expect(setupResult.exitCode).toBe(0);
+
+    const script = findResourceInstance(state, "coder_script");
+    const result = await execContainer(containerId, [
+      "bash",
+      "-c",
+      `${script.script}\nwait`,
+    ]);
+    if (result.exitCode !== 0) {
+      console.log(result.stdout);
+      console.log(result.stderr);
+    }
+
+    const logResult = await execContainer(containerId, [
+      "cat",
+      "/tmp/code-server.log",
+    ]);
+    if (logResult.exitCode !== 0) {
+      console.log(logResult.stdout);
+      console.log(logResult.stderr);
+    }
+    return { result, logResult };
+  };
+
+  it("auto-installs recommended extensions from extensions.json using python3 when jq is missing", async () => {
+    const { result, logResult } = await runAutoInstallWithMock(
+      "python:3.12-slim",
+      {},
+      `mkdir -p /root/.vscode && cat > /root/.vscode/extensions.json << 'JSONCEOF'
+${JSONC_EXTENSIONS_JSON}
+JSONCEOF`,
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("INSTALLED:ms-python.python");
+    expect(result.stdout).toContain("INSTALLED:dbaeumer.vscode-eslint");
+    expect(result.stdout).toContain("INSTALLED:esbenp.prettier-vscode");
+    expect(logResult.exitCode).toBe(0);
+    expect(logResult.stdout).toContain("SERVER_STARTED");
+  });
+
+  it("auto-installs recommended extensions from a .code-workspace file using python3 when jq is missing", async () => {
+    const { result, logResult } = await runAutoInstallWithMock(
+      "python:3.12-slim",
+      { workspace: "/root/project.code-workspace" },
+      `cat > /root/project.code-workspace << 'JSONCEOF'
+{
+  // Workspace recommendations
+  "folders": [{ "path": "." }],
+  "extensions": {
+    "recommendations": [
+      "ms-python.python", // Python
+      "dbaeumer.vscode-eslint",
+    ]
+  }
+}
+JSONCEOF`,
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("INSTALLED:ms-python.python");
+    expect(result.stdout).toContain("INSTALLED:dbaeumer.vscode-eslint");
+    expect(logResult.exitCode).toBe(0);
+    expect(logResult.stdout).toContain("SERVER_STARTED");
+  });
+
+  it("handles invalid and non-list recommendations gracefully with python3 when jq is missing", async () => {
+    // Non-list recommendations (e.g. a string) must not iterate character-by-character.
+    const nonList = await runAutoInstallWithMock(
+      "python:3.12-slim",
+      {},
+      `mkdir -p /root/.vscode && echo '{"recommendations":"ms-python.python"}' > /root/.vscode/extensions.json`,
+    );
+    expect(nonList.result.exitCode).toBe(0);
+    expect(nonList.result.stdout).not.toContain("INSTALLED:");
+    expect(nonList.result.stderr).toBe("");
+    expect(nonList.logResult.stdout).toContain("SERVER_STARTED");
+
+    // Malformed JSON warns cleanly without a traceback and still starts code-server.
+    const malformed = await runAutoInstallWithMock(
+      "python:3.12-slim",
+      { workspace: "/root/broken.code-workspace" },
+      `echo '{not valid json' > /root/broken.code-workspace`,
+    );
+    expect(malformed.result.exitCode).toBe(0);
+    expect(malformed.result.stdout).toContain("Warning: Failed to parse");
+    expect(malformed.result.stderr).not.toContain("Traceback");
+    expect(malformed.logResult.stdout).toContain("SERVER_STARTED");
+  });
+
+  it("still starts code-server when auto_install_extensions is enabled without jq or python3", async () => {
+    const { result, logResult } = await runAutoInstallWithMock(
+      "ubuntu:22.04",
+      {},
+      `mkdir -p /root/.vscode && echo '{"recommendations":["ms-python.python"]}' > /root/.vscode/extensions.json`,
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("jq or python3 is required");
+    expect(logResult.exitCode).toBe(0);
+    expect(logResult.stdout).toContain("SERVER_STARTED");
   });
 
   it("installs and runs code-server", async () => {
