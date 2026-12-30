@@ -64,7 +64,7 @@ module "automatio" {
 
 | When            | Address                                                                        | Why                                     |
 | --------------- | ------------------------------------------------------------------------------ | --------------------------------------- |
-| Workspace start | `github.com` and `objects.githubusercontent.com` (or your `download_base_url`) | The release archive and `checksums.txt` |
+| Workspace start | `github.com` and `release-assets.githubusercontent.com` (or your `download_base_url`) | The release archive and `checksums.txt` |
 | Use             | `automatio.ai`                                                                 | Every command that does something       |
 
 In a restricted network, set `download_base_url` to a mirror that holds `v<version>/<file>`, or bake the command into the image and set `install_cli = false`. The install needs `curl`, `tar` and `sha256sum`, and no root: the command goes to `$HOME/.local/bin`.
