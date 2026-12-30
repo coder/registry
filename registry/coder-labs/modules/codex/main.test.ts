@@ -565,6 +565,10 @@ describe("codex", async () => {
     expect(configToml).toMatch(/model_provider\s*=\s*"aigateway"/);
     expect(configToml).toMatch(/model_reasoning_effort\s*=\s*"none"/);
     expect(configToml).toContain("[model_providers.aigateway]");
+    expect(configToml).toContain(
+      '[model_providers.aigateway.auth]\ncommand = "printenv"\nargs = ["OPENAI_CODER_AIGATEWAY_SESSION_TOKEN"]',
+    );
+    expect(configToml).not.toContain("env_key");
   });
 
   test("model-reasoning-effort-standalone", async () => {

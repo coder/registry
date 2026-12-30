@@ -143,13 +143,17 @@ resource "coder_env" "ai_gateway_session_token" {
 }
 
 locals {
-  workdir         = var.workdir != null ? trimsuffix(var.workdir, "/") : ""
+  workdir = var.workdir != null ? trimsuffix(var.workdir, "/") : ""
+  # A token command instead of env_key, because Omnigent treats a provider with env_key as signed out.
   aibridge_config = <<-EOF
   [model_providers.aigateway]
   name = "AI Gateway"
   base_url = "${data.coder_workspace.me.access_url}/api/v2/aibridge/openai/v1"
-  env_key = "OPENAI_CODER_AIGATEWAY_SESSION_TOKEN"
   wire_api = "responses"
+
+  [model_providers.aigateway.auth]
+  command = "printenv"
+  args = ["OPENAI_CODER_AIGATEWAY_SESSION_TOKEN"]
 
   EOF
   install_script = templatefile("${path.module}/scripts/install.sh.tftpl", {
