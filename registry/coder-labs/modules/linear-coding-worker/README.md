@@ -76,7 +76,7 @@ module "linear_coding_worker" {
 }
 ```
 
-The module creates folders that do not exist yet. Linear lists them under **Sources** when you start a chat, but does not select one for you, so pick the folder before you send the first message.
+The module creates folders that do not exist yet. Linear may not select one for you: when you start a chat, open **Source**, pick the folder, and select **Use folder** before you send the first message.
 
 ## Choose the release channel
 
