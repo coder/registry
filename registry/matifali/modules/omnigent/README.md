@@ -168,6 +168,8 @@ module "omnigent" {
 }
 ```
 
+When the Codex module uses AI Gateway, the module also adds a `coder-ai-gateway` provider to `~/.omnigent/config.yaml`, because Omnigent 0.27.0 otherwise treats Codex as signed out. It leaves the file alone when you already have Omnigent providers or an `OPENAI_API_KEY`, and it never writes the token.
+
 ## Configuration examples
 
 ### Custom port

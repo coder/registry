@@ -149,4 +149,54 @@ ${locked ? `printf '%s' '${lock}' > ${venv}/requirements.lock` : ""}`,
     expect(result.exitCode).not.toBe(0);
     expect(result.curlCalled).toBe(false);
   });
+
+  it("routes Codex through AI Gateway only when it is safe to", async () => {
+    const state = await runTerraformApply(import.meta.dir, { agent_id: "foo" });
+    const script = state.resources.find(
+      (r) => r.type === "coder_script" && r.name === "start_script",
+    )?.instances[0].attributes.script as string;
+    const id = await runContainer("python:3.12-slim");
+    containers.push(id);
+    const sh = async (command: string) => {
+      const result = await execContainer(id, ["bash", "-c", command]);
+      expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+      return result.stdout;
+    };
+    await sh(`pip install -q PyYAML 2>/dev/null
+for name in curl omnigent coder; do printf '#!/bin/sh\n' > /usr/local/bin/$name; chmod +x /usr/local/bin/$name; done
+mkdir -p ~/.codex ~/.omnigent ~/.coder-modules/matifali/omnigent/{scripts,logs}`);
+
+    const gateway = `model_provider = "aigateway"
+[model_providers.aigateway]
+env_key = "OPENAI_CODER_AIGATEWAY_SESSION_TOKEN"
+`;
+    const token = "OPENAI_CODER_AIGATEWAY_SESSION_TOKEN=secret-token";
+    const start = async (codex: string, env: string, config?: string) => {
+      await sh(`printf '%s' '${codex}' > ~/.codex/config.toml`);
+      if (config !== undefined) {
+        await sh(`printf '%s' '${config}' > ~/.omnigent/config.yaml`);
+      }
+      const encoded = Buffer.from(script).toString("base64");
+      await sh(
+        `echo ${encoded} | base64 -d | env CODER_WORKSPACE_ID=foo ${env} bash`,
+      );
+      return sh("cat ~/.omnigent/config.yaml");
+    };
+
+    const base = "server: http://localhost:6767\n";
+    const routed = await start(gateway, token, base);
+    expect(routed).toContain(base);
+    expect(routed).toContain("model_provider: aigateway");
+    expect(routed).not.toContain("secret-token");
+    expect(await start(gateway, token)).toBe(routed);
+    expect(await start("", "A=b")).toBe(base);
+
+    const own = `${base}providers:\n  mine:\n    kind: subscription\n`;
+    expect(await start(gateway, token, own)).toBe(own);
+    expect(await start(gateway, `${token} OPENAI_API_KEY=key`, base)).toBe(
+      base,
+    );
+    expect(await start("", token, base)).toBe(base);
+    expect(await start("not toml [", token, base)).toBe(base);
+  });
 });
