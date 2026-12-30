@@ -19,6 +19,12 @@ module "linear_coding_worker" {
 }
 ```
 
+## Requirements
+
+- A Linear account with access to [Workbench](https://linear.app/docs/workbench).
+- A Claude Code, Codex, or OpenCode login in the workspace.
+- A Linux workspace on x64 or arm64 with glibc 2.28 or newer, plus `curl`, `openssl`, `tar`, and `sha256sum`.
+
 Linear's own installer registers a systemd user service, which most workspaces do not have. This module downloads the same signed release, verifies it against Linear's pinned signing key, and runs the worker in the background without systemd. Each workspace start installs the newest build on the selected channel.
 
 ## Connect the workspace to Linear
@@ -72,11 +78,35 @@ module "linear_coding_worker" {
 
 The module creates folders that do not exist yet. Linear lists them under **Sources** when you start a chat, but does not select one for you, so pick the folder before you send the first message.
 
+## Choose the release channel
+
+The module installs from Linear's `prod` channel. To try newer builds first, use `beta` or `alpha`:
+
+```tf
+module "linear_coding_worker" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/coder-labs/linear-coding-worker/coder"
+  version  = "1.0.0"
+  agent_id = coder_agent.main.id
+  channel  = "beta"
+}
+```
+
 ## Restricted networks and file systems
 
 The module writes only under the module directory, the worker's own state directory (`~/.linear/local-coding-worker`), and the install directory, which follows `XDG_DATA_HOME` (default `~/.local/share/linear-coding-worker`). The install script does not write to `/tmp`. The worker itself unpacks a native library into `$TMPDIR` (default `/tmp`) each time it starts, so if `/tmp` is not allowed or is mounted `noexec`, set `TMPDIR` on the agent to a writable directory that allows executables.
 
-If the image already provides the worker, set `install = false`. The module then downloads nothing and only configures and runs the `linear-local-coding-worker` found on `PATH`.
+If the image already provides the worker, set `install = false`. The module then downloads nothing and only configures and runs the `linear-local-coding-worker` found on `PATH`:
+
+```tf
+module "linear_coding_worker" {
+  count    = data.coder_workspace.me.start_count
+  source   = "registry.coder.com/coder-labs/linear-coding-worker/coder"
+  version  = "1.0.0"
+  agent_id = coder_agent.main.id
+  install  = false
+}
+```
 
 ## Network access
 
@@ -84,4 +114,4 @@ The install script contacts only `https://releases.linear.app/local-coding-worke
 
 ## Troubleshooting
 
-Install and start output, and the worker's own log, are in `~/.coder-modules/coder-labs/linear-coding-worker/logs/`. The worker needs Linux on x64 or arm64 with glibc 2.28 or newer, plus `curl`, `openssl`, `tar`, and `sha256sum`.
+Install and start output, and the worker's own log, are in `~/.coder-modules/coder-labs/linear-coding-worker/logs/`.
