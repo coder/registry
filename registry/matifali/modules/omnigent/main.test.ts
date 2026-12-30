@@ -104,6 +104,31 @@ chmod +x /root/.local/bin/omnigent`,
     expect(result.curlCalled).toBe(false);
   });
 
+  it.each([
+    ["keeps", "a venv with the same lock", true],
+    ["reinstalls", "a venv without a lock", false],
+  ])("%s %s on an image without cmp", async (_, __, locked) => {
+    const lock = "omnigent==0.26.0 --hash=sha256:abc";
+    const venv = "/root/.coder-modules/matifali/omnigent/venv";
+    const result = await runInstall(
+      { omnigent_version: "0.26.0", omnigent_requirements: lock },
+      {},
+      {
+        before: `rm "$(command -v cmp)"
+mkdir -p ${venv}/bin /root/.local/bin
+printf '#!/bin/sh\necho omnigent 0.26.0\n' > ${venv}/bin/omnigent
+chmod +x ${venv}/bin/omnigent
+ln -s ${venv}/bin/omnigent /root/.local/bin/omnigent
+${locked ? `printf '%s' '${lock}' > ${venv}/requirements.lock` : ""}`,
+      },
+    );
+    expect(result.output).toContain(
+      locked ? "0.26.0 is already installed" : "Installing uv",
+    );
+    expect(result.exitCode === 0).toBe(locked);
+    expect(result.curlCalled).toBe(!locked);
+  });
+
   it("aborts when a package does not match its locked hash", async () => {
     const result = await runInstall(
       {

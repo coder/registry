@@ -72,7 +72,7 @@ use_installed_omnigent() {
     esac
     # A changed lock for the same version still has to reach an existing venv.
     if [ -n "$${ARG_REQUIREMENTS_GZ_B64}" ] && [ "$${bin}" -ef "$${VENV_DIR}/bin/omnigent" ] \
-      && ! cmp -s "$${REQUIREMENTS_FILE}" "$${VENV_DIR}/requirements.lock"; then
+      && [ "$(cat "$${REQUIREMENTS_FILE}")" != "$(cat "$${VENV_DIR}/requirements.lock" 2>/dev/null)" ]; then
       continue
     fi
     if [ "$${bin}" != "$(command -v omnigent)" ]; then

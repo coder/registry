@@ -321,6 +321,7 @@ You can also set `UV_DEFAULT_INDEX` in the agent's environment instead. For priv
 
 - `omnigent_version` no longer accepts `latest`. Remove it to use the pinned version.
 - Any other version needs `omnigent_requirements`, or must be preinstalled in the image.
+- `latest` was the default and installed the newest Omnigent on every start. A workspace that already runs something newer than 0.27.0 moves back to 0.27.0 on its existing data. To stay on your current version, set `omnigent_version` and `omnigent_requirements` as described in [Use another Omnigent version](#use-another-omnigent-version).
 - A copy of the requested version that an earlier module release installed is kept as is. To replace it with a verified install, run `uv tool uninstall omnigent` and restart the workspace.
 - The Databricks CLI is no longer installed. Add it to your image if you need `databricks auth login`.
 
