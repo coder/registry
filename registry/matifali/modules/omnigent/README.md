@@ -10,15 +10,17 @@ tags: [agent, omnigent, ai, multi-agent]
 
 Run a private [Omnigent](https://github.com/omnigent-dev) multi-agent coding orchestrator server inside your Coder workspace. Each workspace gets its own isolated Omnigent instance with a stable, derived admin password, no shared credentials, no manual password management.
 
-The module installs Omnigent via the [official install script](https://omnigent.ai/install.sh), starts the server on a configurable port, waits for the health endpoint, and registers the local workspace as a host. The admin password is derived from the workspace ID at runtime and never stored in Terraform state.
+The module installs a pinned Omnigent release from PyPI, verifies `uv` and every Python package against SHA-256 digests bundled with the module, starts the server on a configurable port, waits for the health endpoint, and registers the local workspace as a host. The admin password is derived from the workspace ID at runtime and never stored in Terraform state.
 
 ```tf
 module "omnigent" {
   source   = "registry.coder.com/matifali/omnigent/coder"
-  version  = "0.0.3"
+  version  = "0.1.0"
   agent_id = coder_agent.main.id
 }
 ```
+
+![Claude Code and Codex running in separate Omnigent sessions](../../.images/omnigent-sessions.gif)
 
 ## Use in a template
 
@@ -33,7 +35,7 @@ Use this when your template already has an agent and you only want the Omnigent 
 ```tf
 module "omnigent" {
   source  = "registry.coder.com/matifali/omnigent/coder"
-  version = "0.0.3"
+  version = "0.1.0"
 
   agent_id = coder_agent.main.id
 }
@@ -151,7 +153,7 @@ module "claude_code" {
 
 module "omnigent" {
   source  = "registry.coder.com/matifali/omnigent/coder"
-  version = "0.0.3"
+  version = "0.1.0"
 
   agent_id = coder_agent.main.id
 
@@ -166,6 +168,8 @@ module "omnigent" {
 }
 ```
 
+When the Codex module uses AI Gateway, the module also adds a `coder-ai-gateway` provider to `~/.omnigent/config.yaml`, because Omnigent 0.27.0 otherwise treats Codex as signed out. It leaves the file alone when you already have Omnigent providers or an `OPENAI_API_KEY`, and it never writes the token.
+
 ## Configuration examples
 
 ### Custom port
@@ -173,7 +177,7 @@ module "omnigent" {
 ```tf
 module "omnigent" {
   source   = "registry.coder.com/matifali/omnigent/coder"
-  version  = "0.0.3"
+  version  = "0.1.0"
   agent_id = coder_agent.main.id
   port     = 7878
 }
@@ -186,7 +190,7 @@ The module automatically trusts Coder app origins derived from `CODER_AGENT_URL`
 ```tf
 module "omnigent" {
   source   = "registry.coder.com/matifali/omnigent/coder"
-  version  = "0.0.3"
+  version  = "0.1.0"
   agent_id = coder_agent.main.id
 
   allowed_origins = ["https://omnigent.example.com"]
@@ -198,7 +202,7 @@ module "omnigent" {
 ```tf
 module "omnigent" {
   source   = "registry.coder.com/matifali/omnigent/coder"
-  version  = "0.0.3"
+  version  = "0.1.0"
   agent_id = coder_agent.main.id
 
   server_config = <<-YAML
@@ -220,7 +224,7 @@ module "omnigent" {
 ```tf
 module "omnigent" {
   source   = "registry.coder.com/matifali/omnigent/coder"
-  version  = "0.0.3"
+  version  = "0.1.0"
   agent_id = coder_agent.main.id
 
   agents = [
@@ -243,11 +247,106 @@ module "omnigent" {
 ```tf
 module "omnigent" {
   source             = "registry.coder.com/matifali/omnigent/coder"
-  version            = "0.0.3"
+  version            = "0.1.0"
   agent_id           = coder_agent.main.id
   server_config_path = "/home/coder/.omnigent/server_config.yaml"
 }
 ```
+
+### Use another Omnigent version
+
+You can move to a new Omnigent release without waiting for a new module release. Each module release bundles the hashes for one Omnigent version, so for any other version you pass your own lock file with the hashes of Omnigent and all its dependencies.
+
+Generate it with the script that ships with the module. It needs [uv](https://docs.astral.sh/uv/), and the module is available locally after `terraform init`:
+
+```bash
+bash .terraform/modules/omnigent/scripts/lock.sh 0.26.0 > omnigent.lock
+```
+
+Save the file next to your template and set both inputs:
+
+```tf
+module "omnigent" {
+  source   = "registry.coder.com/matifali/omnigent/coder"
+  version  = "0.1.0"
+  agent_id = coder_agent.main.id
+
+  omnigent_version      = "0.26.0"
+  omnigent_requirements = file("${path.module}/omnigent.lock")
+}
+```
+
+If your image already has the requested version, set only `omnigent_version`. The module uses the installed copy and downloads nothing.
+
+### Always use the latest version
+
+Set `omnigent_version = "latest"` to install the newest Omnigent release from PyPI on every workspace start:
+
+```tf
+module "omnigent" {
+  source   = "registry.coder.com/matifali/omnigent/coder"
+  version  = "0.1.0"
+  agent_id = coder_agent.main.id
+
+  omnigent_version = "latest"
+}
+```
+
+> [!WARNING]
+> The module cannot verify Omnigent or its dependencies against known hashes in this mode, so a compromised release reaches your workspaces on their next start. A new release can also break Omnigent without a template change. Use the default pinned version unless you accept both.
+
+If the install fails, for example because PyPI is unreachable, the workspace keeps the version it has.
+
+### Use another uv version
+
+The module installs `uv` only when the image has none. To use another release, copy the digests from the `.sha256` files on its [release page](https://github.com/astral-sh/uv/releases):
+
+```tf
+locals {
+  uv = {
+    version        = "0.14.0"
+    sha256_x86_64  = "faea6f7a44be208b108a0356a889cad02491e558920276c8622cf8c9d2caca08"
+    sha256_aarch64 = "b2e6fd5c9810c7a510850c23d53b673c46c38cbdf88c20c20a4e2f2fcc6c699c"
+  }
+}
+
+module "omnigent" {
+  source   = "registry.coder.com/matifali/omnigent/coder"
+  version  = "0.1.0"
+  agent_id = coder_agent.main.id
+  uv       = local.uv
+}
+```
+
+### Restricted networks
+
+If the image already has the requested exact Omnigent version, the install step contacts nothing. Otherwise it needs these hosts:
+
+| Host                                                 | Used for                           |
+| ---------------------------------------------------- | ---------------------------------- |
+| `github.com`, `release-assets.githubusercontent.com` | `uv`, if the image has none        |
+| `releases.astral.sh`                                 | Python 3.12, if the image has none |
+| `pypi.org`, `files.pythonhosted.org`                 | Omnigent and its dependencies      |
+
+At runtime, Omnigent connects to the model providers you configure. It also checks PyPI for new releases, which only shows a reminder, and sends telemetry through `config.omnigent-telemetry.io`. Set `OMNIGENT_NO_UPDATE_CHECK=1` and `OMNIGENT_DISABLE_TELEMETRY=1` in the agent's environment to turn these off.
+
+For air-gapped workspaces, use uv's own configuration to install from Artifactory or another internal repository. Preinstall `uv` and Python 3.12 in the image, and add your index to `/etc/uv/uv.toml`:
+
+```toml
+[[index]]
+url = "https://artifactory.example.com/artifactory/api/pypi/pypi-remote/simple"
+default = true
+```
+
+You can also set `UV_DEFAULT_INDEX` in the agent's environment instead. For private repositories, see [uv's authentication docs](https://docs.astral.sh/uv/concepts/authentication/). Unless you use `latest`, packages from your repository must still match the locked hashes.
+
+## Upgrading to 0.1.0
+
+- `latest` is no longer the default. Templates that do not set `omnigent_version` now get the pinned, verified version. Set it to `latest` to [keep the old behavior](#always-use-the-latest-version).
+- Any other exact version needs `omnigent_requirements`, or must be preinstalled in the image.
+- A workspace that already runs something newer than 0.27.0 moves back to 0.27.0 on its existing data. To avoid that, set `latest`, or pin your current version as described in [Use another Omnigent version](#use-another-omnigent-version).
+- A copy of the requested version that an earlier module release installed is kept as is. To replace it with a verified install, run `uv tool uninstall omnigent` and restart the workspace.
+- The Databricks CLI is no longer installed. Add it to your image if you need `databricks auth login`.
 
 ## Troubleshooting
 

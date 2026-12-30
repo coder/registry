@@ -77,6 +77,65 @@ fi
 # authenticate from sessions launched through Omnigent.
 append_runner_env_passthrough "OPENAI_CODER_AIGATEWAY_SESSION_TOKEN"
 
+# Omnigent treats Codex as signed out when its provider uses env_key, as the
+# Codex module's AI Gateway provider does. Remove this once the pinned release
+# includes https://github.com/omnigent-ai/omnigent/pull/7589.
+sync_codex_gateway_provider() {
+  "$(dirname "$(readlink -f "$(command -v omnigent)")")/python" - <<'PY'
+import os
+import pathlib
+import shutil
+import tomllib
+
+import yaml
+
+NAME = "coder-ai-gateway"
+ENTRY = {
+    "kind": "cli-config",
+    "cli": "codex",
+    "model_provider": "aigateway",
+    "default": "openai",
+}
+
+home = pathlib.Path.home()
+path = pathlib.Path(os.environ.get("OMNIGENT_CONFIG_HOME") or home / ".omnigent") / "config.yaml"
+config = (yaml.safe_load(path.read_text()) if path.exists() else None) or {}
+providers = config.get("providers") or {}
+
+codex_config = pathlib.Path(os.environ.get("CODEX_HOME") or home / ".codex") / "config.toml"
+codex = tomllib.loads(codex_config.read_text()) if codex_config.exists() else {}
+gateway = codex.get("model_providers", {}).get("aigateway", {})
+wanted = bool(
+    codex.get("model_provider") == "aigateway"
+    and os.environ.get(gateway.get("env_key", ""))
+    and not os.environ.get("OPENAI_API_KEY")
+)
+
+if wanted and not providers and not config.get("auth"):
+    config["providers"] = {NAME: ENTRY}
+    print("Routing Omnigent's Codex sessions through Coder AI Gateway.")
+elif not wanted and providers.get(NAME) == ENTRY:
+    del providers[NAME]
+    if not providers:
+        del config["providers"]
+    print("Coder AI Gateway is not in use, removed its Omnigent provider.")
+else:
+    raise SystemExit
+
+path.parent.mkdir(parents=True, exist_ok=True)
+tmp = path.with_name("config.yaml.coder-tmp")
+tmp.touch(mode=0o600)
+if path.exists():
+    shutil.copymode(path, tmp)
+tmp.write_text(yaml.safe_dump(config, sort_keys=False))
+tmp.replace(path)
+PY
+}
+
+if [ -n "$${OPENAI_CODER_AIGATEWAY_SESSION_TOKEN:-}" ] || grep -qs "coder-ai-gateway" "$${OMNIGENT_CONFIG_HOME:-$${HOME}/.omnigent}/config.yaml"; then
+  sync_codex_gateway_provider || echo "Warning: could not configure Codex for AI Gateway in Omnigent." >&2
+fi
+
 # Derive a stable admin password from the workspace ID (first 16 hex chars)
 OMNIGENT_ADMIN_PASSWORD=$(echo -n "$${CODER_WORKSPACE_ID}" | tr -d '-' | cut -c1-16)
 

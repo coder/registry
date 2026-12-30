@@ -16,8 +16,8 @@ run "test_defaults" {
   }
 
   assert {
-    condition     = var.omnigent_version == "latest"
-    error_message = "omnigent_version should default to latest"
+    condition     = var.omnigent_version == local.bundled_omnigent_version && strcontains(local.omnigent_requirements, "omnigent==${var.omnigent_version} ")
+    error_message = "omnigent_version should default to the version pinned in the bundled lock"
   }
 
   assert {
@@ -131,6 +131,107 @@ run "test_custom_version" {
     condition     = var.omnigent_version == "0.1.0"
     error_message = "omnigent_version should be set to 0.1.0"
   }
+
+  assert {
+    condition     = local.omnigent_requirements == ""
+    error_message = "a version without a lock should not fall back to the bundled lock"
+  }
+}
+
+run "test_custom_version_with_requirements" {
+  command = plan
+
+  variables {
+    agent_id              = "test-agent"
+    omnigent_version      = "0.1.0"
+    omnigent_requirements = "omnigent==0.1.0 --hash=sha256:abc"
+  }
+
+  assert {
+    condition     = strcontains(local.install_script, base64gzip("omnigent==0.1.0 --hash=sha256:abc"))
+    error_message = "install script should embed the custom lock"
+  }
+}
+
+run "test_custom_uv" {
+  command = plan
+
+  variables {
+    agent_id = "test-agent"
+    uv = {
+      version        = "0.13.0"
+      sha256_x86_64  = "1111111111111111111111111111111111111111111111111111111111111111"
+      sha256_aarch64 = "2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  }
+
+  assert {
+    condition = alltrue([
+      for value in values(var.uv) : strcontains(local.install_script, "'${value}'")
+    ])
+    error_message = "install script should use the custom uv version and digests"
+  }
+}
+
+run "test_invalid_uv_digest" {
+  command = plan
+
+  variables {
+    agent_id = "test-agent"
+    uv = {
+      version        = "0.13.0"
+      sha256_x86_64  = ""
+      sha256_aarch64 = ""
+    }
+  }
+
+  expect_failures = [var.uv]
+}
+
+run "test_version_range_rejected" {
+  command = plan
+
+  variables {
+    agent_id         = "test-agent"
+    omnigent_version = ">=0.27.0"
+  }
+
+  expect_failures = [var.omnigent_version]
+}
+
+run "test_latest_rejects_requirements" {
+  command = plan
+
+  variables {
+    agent_id              = "test-agent"
+    omnigent_version      = "latest"
+    omnigent_requirements = "omnigent==0.27.0 --hash=sha256:abc"
+  }
+
+  expect_failures = [var.omnigent_requirements]
+}
+
+run "test_install_script_verifies_downloads" {
+  command = plan
+
+  variables {
+    agent_id = "test-agent"
+  }
+
+  assert {
+    condition     = !can(regex("\\|\\s*(ba)?sh\\b", local.install_script))
+    error_message = "install script should not pipe downloads to a shell"
+  }
+
+  assert {
+    condition     = strcontains(local.install_script, "sha256sum -c") && strcontains(local.install_script, "--require-hashes --only-binary :all:")
+    error_message = "install script should verify uv and every Python package"
+  }
+
+  assert {
+    condition     = length(base64encode(local.install_script)) < 100000
+    error_message = "encoded install script should stay well under the 128 KiB limit for one argument"
+  }
 }
 
 run "test_scripts_output" {
@@ -154,7 +255,7 @@ run "test_install_script_installs_uv" {
   }
 
   assert {
-    condition     = strcontains(local.install_script, "https://astral.sh/uv/install.sh")
+    condition     = strcontains(local.install_script, "https://github.com/astral-sh/uv/releases/download/")
     error_message = "install script should install uv when it is missing"
   }
 
