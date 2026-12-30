@@ -42,6 +42,8 @@ This template provisions the following resources per workspace:
 > [!IMPORTANT]
 > **Persistence and Billing:** Stopping a workspace powers off the VM via `power_state = "stopped"` and keeps the disk intact. Deleting a workspace destroys the VM and cancels its subscription immediately (hourly `usage` billing is recommended for workspaces so you are not committed to a full month).
 
+The Coder agent token is stored on the VM in `/etc/systemd/system/coder-agent.service`. This file is owned by root and only root can read or write it (mode `0600`).
+
 ## Customization
 
 - **Regions and plans:** Edit the `region` and `plan_code` `coder_parameter` blocks in `main.tf` to match your preferred cities or sizes. You can inspect all active marketplace cities and plan codes using the `noderings_marketplace_regions` and `noderings_marketplace_plan_codes` data sources.

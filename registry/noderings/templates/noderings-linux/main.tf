@@ -265,6 +265,7 @@ resource "terraform_data" "bootstrap_agent" {
       "install -d -m 0755 /opt/coder",
       "printf '%s' '${base64encode(coder_agent.main[0].init_script)}' | base64 -d > /opt/coder/init",
       "chmod 0755 /opt/coder/init",
+      "install -o root -g root -m 0600 /dev/null /etc/systemd/system/coder-agent.service",
       <<-EOT
       cat <<'EOF' > /etc/systemd/system/coder-agent.service
       [Unit]
