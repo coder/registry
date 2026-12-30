@@ -188,15 +188,27 @@ run "test_invalid_uv_digest" {
   expect_failures = [var.uv]
 }
 
-run "test_latest_version_rejected" {
+run "test_version_range_rejected" {
   command = plan
 
   variables {
     agent_id         = "test-agent"
-    omnigent_version = "latest"
+    omnigent_version = ">=0.27.0"
   }
 
   expect_failures = [var.omnigent_version]
+}
+
+run "test_latest_rejects_requirements" {
+  command = plan
+
+  variables {
+    agent_id              = "test-agent"
+    omnigent_version      = "latest"
+    omnigent_requirements = "omnigent==0.27.0 --hash=sha256:abc"
+  }
+
+  expect_failures = [var.omnigent_requirements]
 }
 
 run "test_install_script_verifies_downloads" {

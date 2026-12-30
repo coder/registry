@@ -43,12 +43,12 @@ variable "allowed_origins" {
 }
 
 variable "omnigent_version" {
-  description = "Exact Omnigent version to install. Any version other than the default needs omnigent_requirements, or must already be installed in the image."
+  description = "Exact Omnigent version to install. Any version other than the default needs omnigent_requirements, or must already be installed in the image. Set to latest to install the newest release from PyPI on every start, without hash verification."
   type        = string
   default     = "0.27.0"
   validation {
-    condition     = can(regex("^[0-9]+(\\.[0-9]+)*((a|b|rc)[0-9]+)?$", var.omnigent_version))
-    error_message = "omnigent_version must be an exact version like 0.27.0. 'latest' is not supported because it cannot be verified."
+    condition     = can(regex("^(latest|[0-9]+(\\.[0-9]+)*((a|b|rc)[0-9]+)?)$", var.omnigent_version))
+    error_message = "omnigent_version must be 'latest' or an exact version like 0.27.0."
   }
 }
 
@@ -60,6 +60,10 @@ variable "omnigent_requirements" {
     # The agent passes the script as a single argument, which Linux caps at 128 KiB.
     condition     = var.omnigent_requirements == null ? true : length(base64gzip(var.omnigent_requirements)) <= 60000
     error_message = "omnigent_requirements is too large. Lock only the platforms and Python version your workspaces use."
+  }
+  validation {
+    condition     = var.omnigent_requirements == null || var.omnigent_version != "latest"
+    error_message = "omnigent_requirements pins one version, so it cannot be used with omnigent_version = \"latest\"."
   }
 }
 

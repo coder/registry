@@ -278,6 +278,25 @@ module "omnigent" {
 
 If your image already has the requested version, set only `omnigent_version`. The module uses the installed copy and downloads nothing.
 
+### Always use the latest version
+
+Set `omnigent_version = "latest"` to install the newest Omnigent release from PyPI on every workspace start:
+
+```tf
+module "omnigent" {
+  source   = "registry.coder.com/matifali/omnigent/coder"
+  version  = "0.1.0"
+  agent_id = coder_agent.main.id
+
+  omnigent_version = "latest"
+}
+```
+
+> [!WARNING]
+> The module cannot verify Omnigent or its dependencies against known hashes in this mode, so a compromised release reaches your workspaces on their next start. A new release can also break Omnigent without a template change. Use the default pinned version unless you accept both.
+
+If the install fails, for example because PyPI is unreachable, the workspace keeps the version it has.
+
 ### Use another uv version
 
 The module installs `uv` only when the image has none. To use another release, copy the digests from the `.sha256` files on its [release page](https://github.com/astral-sh/uv/releases):
@@ -301,7 +320,7 @@ module "omnigent" {
 
 ### Restricted networks
 
-If the image already has the requested Omnigent version, the install step contacts nothing. Otherwise it needs these hosts:
+If the image already has the requested exact Omnigent version, the install step contacts nothing. Otherwise it needs these hosts:
 
 | Host                                                 | Used for                           |
 | ---------------------------------------------------- | ---------------------------------- |
@@ -319,13 +338,13 @@ url = "https://artifactory.example.com/artifactory/api/pypi/pypi-remote/simple"
 default = true
 ```
 
-You can also set `UV_DEFAULT_INDEX` in the agent's environment instead. For private repositories, see [uv's authentication docs](https://docs.astral.sh/uv/concepts/authentication/). Packages from your repository must still match the locked hashes.
+You can also set `UV_DEFAULT_INDEX` in the agent's environment instead. For private repositories, see [uv's authentication docs](https://docs.astral.sh/uv/concepts/authentication/). Unless you use `latest`, packages from your repository must still match the locked hashes.
 
 ## Upgrading to 0.1.0
 
-- `omnigent_version` no longer accepts `latest`. Remove it to use the pinned version.
-- Any other version needs `omnigent_requirements`, or must be preinstalled in the image.
-- `latest` was the default and installed the newest Omnigent on every start. A workspace that already runs something newer than 0.27.0 moves back to 0.27.0 on its existing data. To stay on your current version, set `omnigent_version` and `omnigent_requirements` as described in [Use another Omnigent version](#use-another-omnigent-version).
+- `latest` is no longer the default. Templates that do not set `omnigent_version` now get the pinned, verified version. Set it to `latest` to [keep the old behavior](#always-use-the-latest-version).
+- Any other exact version needs `omnigent_requirements`, or must be preinstalled in the image.
+- A workspace that already runs something newer than 0.27.0 moves back to 0.27.0 on its existing data. To avoid that, set `latest`, or pin your current version as described in [Use another Omnigent version](#use-another-omnigent-version).
 - A copy of the requested version that an earlier module release installed is kept as is. To replace it with a verified install, run `uv tool uninstall omnigent` and restart the workspace.
 - The Databricks CLI is no longer installed. Add it to your image if you need `databricks auth login`.
 

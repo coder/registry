@@ -88,12 +88,48 @@ use_installed_omnigent() {
   return 1
 }
 
+ensure_uv() {
+  if ! command -v uv >/dev/null 2>&1; then
+    printf "%s Installing uv %s\n" "$${BOLD}" "$${UV_VERSION}"
+    install_uv
+  fi
+  printf "%s Found uv: %s\n" "$${BOLD}" "$(uv --version)"
+}
+
+link_venv() {
+  mkdir -p "$${HOME}/.local/bin" \
+    && ln -sfn "$${VENV_DIR}/bin/omnigent" "$${HOME}/.local/bin/omnigent" \
+    && ln -sfn "$${VENV_DIR}/bin/omni" "$${HOME}/.local/bin/omni" \
+    && hash -r
+}
+
+install_latest_omnigent() {
+  # Without its lock, a later switch to a pinned version rebuilds the venv.
+  rm -f "$${VENV_DIR}/requirements.lock"
+  (ensure_uv) || return 1
+  if ! "$${VENV_DIR}/bin/python" -c "" 2>/dev/null; then
+    UV_VENV_CLEAR=1 uv venv --quiet --python 3.12 "$${VENV_DIR}" || return 1
+  fi
+  uv pip install --quiet --python "$${VENV_DIR}/bin/python" --upgrade --only-binary :all: "omnigent[databricks]" || return 1
+  link_venv
+}
+
 mkdir -p "$${MODULE_DIR}"
 if [ -n "$${ARG_REQUIREMENTS_GZ_B64}" ]; then
   echo -n "$${ARG_REQUIREMENTS_GZ_B64}" | base64 -d | gzip -dc > "$${REQUIREMENTS_FILE}"
 fi
 
-if use_installed_omnigent; then
+if [ "$${ARG_OMNIGENT_VERSION}" = "latest" ]; then
+  echo "WARNING: installing the latest omnigent without hash verification."
+  if install_latest_omnigent; then
+    printf "%s Installed omnigent: %s\n" "$${BOLD}" "$(omnigent --version)"
+  elif installed="$(omnigent --version 2>/dev/null)"; then
+    echo "WARNING: could not install the latest omnigent. Keeping $${installed}." >&2
+  else
+    echo "ERROR: could not install the latest omnigent." >&2
+    exit 1
+  fi
+elif use_installed_omnigent; then
   printf "%s omnigent %s is already installed\n" "$${BOLD}" "$${ARG_OMNIGENT_VERSION}"
 else
   if [ -z "$${ARG_REQUIREMENTS_GZ_B64}" ]; then
@@ -101,20 +137,13 @@ else
     exit 1
   fi
 
-  if ! command -v uv >/dev/null 2>&1; then
-    printf "%s Installing uv %s\n" "$${BOLD}" "$${UV_VERSION}"
-    install_uv
-  fi
-  printf "%s Found uv: %s\n" "$${BOLD}" "$(uv --version)"
+  ensure_uv
 
   printf "%s Installing omnigent %s\n" "$${BOLD}" "$${ARG_OMNIGENT_VERSION}"
   UV_VENV_CLEAR=1 uv venv --quiet --python 3.12 "$${VENV_DIR}"
   uv pip install --quiet --python "$${VENV_DIR}/bin/python" --require-hashes --only-binary :all: -r "$${REQUIREMENTS_FILE}"
 
-  mkdir -p "$${HOME}/.local/bin"
-  ln -sfn "$${VENV_DIR}/bin/omnigent" "$${HOME}/.local/bin/omnigent"
-  ln -sfn "$${VENV_DIR}/bin/omni" "$${HOME}/.local/bin/omni"
-  hash -r
+  link_venv
   cp "$${REQUIREMENTS_FILE}" "$${VENV_DIR}/requirements.lock"
 
   if ! use_installed_omnigent; then

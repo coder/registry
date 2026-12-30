@@ -63,6 +63,9 @@ while [ $# -gt 0 ]; do [ "$1" = "-o" ] && echo tampered > "$2"; shift; done`;
     curlCalled: await exists("/tmp/curl-called"),
     uvInstalled: await exists("/root/.local/bin/uv"),
     omnigentLinked: await exists("/root/.local/bin/omnigent"),
+    venvLocked: await exists(
+      "/root/.coder-modules/matifali/omnigent/venv/requirements.lock",
+    ),
   };
 };
 
@@ -71,8 +74,11 @@ describe("omnigent", async () => {
     await runTerraformInit(import.meta.dir);
   });
 
-  it("aborts when the uv archive does not match its checksum", async () => {
-    const result = await runInstall({});
+  it.each([
+    ["pinned", {}],
+    ["latest", { omnigent_version: "latest" }],
+  ])("aborts on a tampered uv archive (%s)", async (_, variables) => {
+    const result = await runInstall(variables);
     expect(result.output).toContain("checksum mismatch");
     expect(result.exitCode).not.toBe(0);
     expect(result.curlCalled).toBe(true);
@@ -127,6 +133,39 @@ ${locked ? `printf '%s' '${lock}' > ${venv}/requirements.lock` : ""}`,
     );
     expect(result.exitCode === 0).toBe(locked);
     expect(result.curlCalled).toBe(!locked);
+  });
+
+  it.each([
+    ["installs the latest version when asked to", true, false, 0],
+    ["keeps the installed version when PyPI is unreachable", false, true, 0],
+    ["fails when nothing can be installed", false, false, 1],
+  ])("%s", async (_, online, installed, exitCode) => {
+    const venv = "/root/.coder-modules/matifali/omnigent/venv";
+    const install = (version: string) => `mkdir -p ${venv}/bin
+printf '#!/bin/sh\necho omnigent ${version}\n' > ${venv}/bin/omnigent
+chmod +x ${venv}/bin/omnigent`;
+    const result = await runInstall(
+      { omnigent_version: "latest" },
+      {
+        uv: `[ "$1" = pip ] || exit 0
+echo "uv $*"
+${online ? install("9.9.9") : "exit 1"}`,
+      },
+      {
+        before: installed
+          ? `${install("0.27.0")}
+touch ${venv}/requirements.lock
+mkdir -p /root/.local/bin
+ln -s ${venv}/bin/omnigent /root/.local/bin/omnigent`
+          : "true",
+      },
+    );
+    expect(result.exitCode).toBe(exitCode);
+    expect(result.output).toContain("without hash verification");
+    expect(result.output).toContain("--only-binary :all: omnigent[databricks]");
+    if (online) expect(result.output).toContain("omnigent 9.9.9");
+    if (installed) expect(result.output).toContain("Keeping omnigent 0.27.0");
+    expect(result.venvLocked).toBe(false);
   });
 
   it("aborts when a package does not match its locked hash", async () => {
