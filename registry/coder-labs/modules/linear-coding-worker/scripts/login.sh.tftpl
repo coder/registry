@@ -8,14 +8,22 @@ if [[ ! -x $BIN ]]; then
   echo "The Linear coding worker is not installed yet. Wait for the workspace's Linear install script to finish, then try again."
 elif "$BIN" workspaces status 2> /dev/null | grep -q '"organizationId"'; then
   echo "This workspace is connected to Linear:"
-  "$BIN" workspaces status
+  "$BIN" workspaces status 2> /dev/null | grep -oE '"organizationUrlKey": *"[^"]*"' | sed -E 's/.*"([^"]*)"$/  \1/'
   echo
-  echo "Coding agents:"
-  "$BIN" agents status
-  echo
-  echo "To connect another Linear workspace, run: $BIN login"
+  echo "In Linear, open Workbench > New chat > Code > Local and pick this workspace."
+  echo "To see which coding agents are signed in, run: linear-local-coding-worker agents status"
+  echo "To connect another Linear workspace, run: linear-local-coding-worker login"
 else
-  echo "Open the link below and approve access. Your browser then lands on a localhost address that may not load: copy that address and paste it here."
+  echo "Connect this workspace to Linear (once per workspace)"
+  echo
+  echo "1. On your own computer, run this and leave it running:"
+  echo
+  echo "     coder port-forward $${CODER_WORKSPACE_NAME:-<workspace>} --tcp 47653:47653"
+  echo
+  echo "2. Open the link below in your browser and approve access."
+  echo "3. When the browser says \"Login complete\", stop the command from step 1."
+  echo
+  echo "No Coder CLI on your computer? Skip step 1. After you approve, the page does not load: copy its address and paste it here."
   echo
   "$BIN" login && echo && echo "Done. The workspace shows up in Linear within a few seconds."
 fi

@@ -25,9 +25,17 @@ Linear's own installer registers a systemd user service, which most workspaces d
 
 Each workspace signs in to Linear once. The login is stored in `~/.linear/local-coding-worker`, so it survives restarts as long as the home directory is on a persistent volume.
 
-1. Open the **Linear** app on the workspace page, or run `linear-local-coding-worker login` in any workspace terminal.
-2. Open the link it prints and approve access. Do this within a few minutes, before the login times out.
-3. Your browser then lands on a `http://localhost:47653/callback` address that may not load. Copy that address and paste it into the terminal.
+1. On your own computer, forward the port that Linear's login returns to, and leave the command running. Replace `my-workspace` with your workspace's name:
+
+   ```sh
+   coder port-forward my-workspace --tcp 47653:47653
+   ```
+
+2. Open the **Linear** app on the workspace page, or run `linear-local-coding-worker login` in any workspace terminal.
+3. Open the link it prints and approve access. Do this within a few minutes, before the login times out.
+4. When the browser says "Login complete", stop the port forward.
+
+Without the Coder CLI on your computer, skip the port forward. After you approve access, the browser lands on a `http://localhost:47653/callback` address that does not load. Copy that address and paste it into the terminal.
 
 The worker connects within a few seconds, and the workspace appears as a device under **Workbench → New chat… → Code → Local**. Opening the **Linear** app again shows what is connected.
 
