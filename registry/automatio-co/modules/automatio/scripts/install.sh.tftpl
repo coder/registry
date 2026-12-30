@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Installs the Automatio CLI into the user's own folder, after checking the archive's SHA-256.
+set -euo pipefail
+
+VERSION="${version}"
+BASE_URL="${base_url}"
+DIR="${dir}"
+
+if [ -x "$DIR/automatio" ] && "$DIR/automatio" --version 2>/dev/null | grep -qF "$VERSION"; then
+  echo "automatio $VERSION is already installed."
+  exit 0
+fi
+
+case "$(uname -m)" in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) echo "No Automatio CLI build for $(uname -m)." >&2; exit 1 ;;
+esac
+os=$(uname -s | tr '[:upper:]' '[:lower:]')
+file="automatio_$${os}_$${arch}.tar.gz"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL --retry 3 -o "$tmp/$file" "$BASE_URL/v$VERSION/$file"
+curl -fsSL --retry 3 -o "$tmp/checksums.txt" "$BASE_URL/v$VERSION/checksums.txt"
+(cd "$tmp" && grep " $file\$" checksums.txt | sha256sum -c -)
+tar -xzf "$tmp/$file" -C "$tmp" automatio
+mkdir -p "$DIR"
+install -m 0755 "$tmp/automatio" "$DIR/automatio"
+
+# Coder adds this folder to PATH for scripts and apps started by the agent.
+if [ -n "$${CODER_SCRIPT_BIN_DIR:-}" ]; then
+  ln -sf "$DIR/automatio" "$CODER_SCRIPT_BIN_DIR/automatio"
+fi
+"$DIR/automatio" --version
