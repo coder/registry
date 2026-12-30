@@ -20,6 +20,8 @@ module "omnigent" {
 }
 ```
 
+![Claude Code and Codex running in separate Omnigent sessions](../../.images/omnigent-sessions.gif)
+
 ## Use in a template
 
 Add this module to any Coder template that has a Linux `coder_agent`. The module only needs the agent ID. It handles installing `uv`, installing Omnigent, starting the app server, and registering the workspace as an Omnigent host.
