@@ -19,6 +19,8 @@ module "linear_coding_worker" {
 }
 ```
 
+![The Linear app on a Coder workspace, with the worker install and start logs](../../.images/linear-coding-worker.gif)
+
 ## Requirements
 
 - A Linear account with access to [Workbench](https://linear.app/docs/workbench).
