@@ -43,9 +43,46 @@ variable "allowed_origins" {
 }
 
 variable "omnigent_version" {
-  description = "Omnigent version to install. 'latest' installs the newest release."
+  description = "Exact Omnigent version to install. Any version other than the default needs omnigent_requirements, or must already be installed in the image."
   type        = string
-  default     = "latest"
+  default     = "0.27.0"
+  validation {
+    condition     = can(regex("^[0-9]+(\\.[0-9]+)*((a|b|rc)[0-9]+)?$", var.omnigent_version))
+    error_message = "omnigent_version must be an exact version like 0.27.0. 'latest' is not supported because it cannot be verified."
+  }
+}
+
+variable "omnigent_requirements" {
+  description = "Content of a hash-locked requirements file to install Omnigent from, instead of the one bundled with the module. Must pin the same version as omnigent_version."
+  type        = string
+  default     = null
+  validation {
+    # The agent passes the script as a single argument, which Linux caps at 128 KiB.
+    condition     = var.omnigent_requirements == null ? true : length(base64gzip(var.omnigent_requirements)) <= 60000
+    error_message = "omnigent_requirements is too large. Lock only the platforms and Python version your workspaces use."
+  }
+}
+
+variable "uv" {
+  description = "uv release to install when the image has none, with the SHA-256 digests of its uv-<arch>-unknown-linux-musl.tar.gz archives."
+  type = object({
+    version        = string
+    sha256_x86_64  = string
+    sha256_aarch64 = string
+  })
+  default = {
+    version        = "0.14.0"
+    sha256_x86_64  = "faea6f7a44be208b108a0356a889cad02491e558920276c8622cf8c9d2caca08"
+    sha256_aarch64 = "b2e6fd5c9810c7a510850c23d53b673c46c38cbdf88c20c20a4e2f2fcc6c699c"
+  }
+  validation {
+    condition = (
+      can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.uv.version)) &&
+      can(regex("^[0-9a-f]{64}$", var.uv.sha256_x86_64)) &&
+      can(regex("^[0-9a-f]{64}$", var.uv.sha256_aarch64))
+    )
+    error_message = "uv needs an exact version like 0.14.0 and two lowercase 64-character SHA-256 digests."
+  }
 }
 
 variable "share" {
@@ -123,15 +160,26 @@ locals {
     null
   )
 
+  bundled_omnigent_version = "0.27.0"
+  omnigent_requirements = (
+    var.omnigent_requirements != null ? var.omnigent_requirements :
+    var.omnigent_version == local.bundled_omnigent_version ? file("${path.module}/scripts/requirements.lock") :
+    ""
+  )
+
   install_script = templatefile("${path.module}/scripts/install.sh.tftpl", {
-    ARG_OMNIGENT_VERSION_B64 = var.omnigent_version != "latest" ? base64encode(var.omnigent_version) : ""
-    ARG_PORT                 = tostring(var.port)
-    ARG_WRITE_SERVER_CONFIG  = tostring(var.server_config != null)
-    ARG_SERVER_CONFIG_B64    = var.server_config != null ? base64encode(var.server_config) : ""
-    ARG_SERVER_CONFIG_FILE   = local.server_config_file
-    ARG_SERVER_CONFIG_DIR    = "${local.module_dir}/config"
-    ARG_AGENTS_B64           = length(var.agents) > 0 ? base64encode(join("\n", [for a in var.agents : "${a.name}\t${base64encode(a.content)}"])) : ""
-    ARG_AGENTS_DIR           = local.agents_dir
+    ARG_OMNIGENT_VERSION    = var.omnigent_version
+    ARG_UV_VERSION          = var.uv.version
+    ARG_UV_SHA256_X86_64    = var.uv.sha256_x86_64
+    ARG_UV_SHA256_AARCH64   = var.uv.sha256_aarch64
+    ARG_REQUIREMENTS_GZ_B64 = local.omnigent_requirements != "" ? base64gzip(local.omnigent_requirements) : ""
+    ARG_PORT                = tostring(var.port)
+    ARG_WRITE_SERVER_CONFIG = tostring(var.server_config != null)
+    ARG_SERVER_CONFIG_B64   = var.server_config != null ? base64encode(var.server_config) : ""
+    ARG_SERVER_CONFIG_FILE  = local.server_config_file
+    ARG_SERVER_CONFIG_DIR   = "${local.module_dir}/config"
+    ARG_AGENTS_B64          = length(var.agents) > 0 ? base64encode(join("\n", [for a in var.agents : "${a.name}\t${base64encode(a.content)}"])) : ""
+    ARG_AGENTS_DIR          = local.agents_dir
   })
 
   start_script = templatefile("${path.module}/scripts/start.sh.tftpl", {

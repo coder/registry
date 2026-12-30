@@ -3,8 +3,8 @@ set -euo pipefail
 
 BOLD='\033[0;1m'
 
-ARG_OMNIGENT_VERSION=$(echo -n '${ARG_OMNIGENT_VERSION_B64}' | base64 -d)
-# Empty = latest; non-empty = pinned version
+ARG_OMNIGENT_VERSION='${ARG_OMNIGENT_VERSION}'
+ARG_REQUIREMENTS_GZ_B64='${ARG_REQUIREMENTS_GZ_B64}'
 ARG_PORT='${ARG_PORT}'
 ARG_WRITE_SERVER_CONFIG='${ARG_WRITE_SERVER_CONFIG}'
 ARG_SERVER_CONFIG=$(echo -n '${ARG_SERVER_CONFIG_B64}' | base64 -d)
@@ -16,44 +16,116 @@ ARG_AGENTS_DIR='${ARG_AGENTS_DIR}'
 export PATH="$${HOME}/.local/bin:$${PATH}"
 
 echo "--------------------------------"
-printf "omnigent_version: %s\n" "$${ARG_OMNIGENT_VERSION:-latest}"
+printf "omnigent_version: %s\n" "$${ARG_OMNIGENT_VERSION}"
 printf "port: %s\n" "$${ARG_PORT}"
 printf "write_server_config: %s\n" "$${ARG_WRITE_SERVER_CONFIG}"
 echo "--------------------------------"
 
 if ! command -v curl >/dev/null 2>&1; then
-  echo "ERROR: curl is required to install uv and Omnigent." >&2
+  echo "ERROR: curl is required to install and start Omnigent." >&2
   exit 1
 fi
 
-if ! command -v uv >/dev/null 2>&1; then
-  printf "%s Installing uv\n" "$${BOLD}"
-  curl -LsSf https://astral.sh/uv/install.sh | sh
-  export PATH="$${HOME}/.local/bin:$${PATH}"
+MODULE_DIR="$${HOME}/.coder-modules/matifali/omnigent"
+VENV_DIR="$${MODULE_DIR}/venv"
+REQUIREMENTS_FILE="$${MODULE_DIR}/requirements.lock"
+UV_VERSION='${ARG_UV_VERSION}'
+
+install_uv() {
+  local target sha256 archive
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64)
+      target="uv-x86_64-unknown-linux-musl"
+      sha256='${ARG_UV_SHA256_X86_64}'
+      ;;
+    Linux-aarch64)
+      target="uv-aarch64-unknown-linux-musl"
+      sha256='${ARG_UV_SHA256_AARCH64}'
+      ;;
+    *)
+      echo "ERROR: no verified uv build for $(uname -s)-$(uname -m). Preinstall uv in the image." >&2
+      exit 1
+      ;;
+  esac
+
+  archive="$${MODULE_DIR}/uv.tar.gz"
+  if ! curl -fsSL "https://github.com/astral-sh/uv/releases/download/$${UV_VERSION}/$${target}.tar.gz" -o "$${archive}"; then
+    echo "ERROR: failed to download uv $${UV_VERSION}." >&2
+    exit 1
+  fi
+  if ! echo "$${sha256}  $${archive}" | sha256sum -c - >/dev/null; then
+    echo "ERROR: checksum mismatch for uv $${UV_VERSION}. Refusing to install it." >&2
+    exit 1
+  fi
+  mkdir -p "$${HOME}/.local/bin"
+  tar -xzf "$${archive}" -C "$${HOME}/.local/bin" --strip-components=1
+}
+
+# Checks every omnigent on PATH, because an old install in ~/.local/bin can hide
+# a matching one that ships with the image.
+use_installed_omnigent() {
+  local bin
+  while IFS= read -r bin; do
+    case " $("$${bin}" --version 2>/dev/null </dev/null | tr '\n' ' ') " in
+      *" $${ARG_OMNIGENT_VERSION} "*) ;;
+      *) continue ;;
+    esac
+    # A changed lock for the same version still has to reach an existing venv.
+    if [ -n "$${ARG_REQUIREMENTS_GZ_B64}" ] && [ "$${bin}" -ef "$${VENV_DIR}/bin/omnigent" ] \
+      && ! cmp -s "$${REQUIREMENTS_FILE}" "$${VENV_DIR}/requirements.lock"; then
+      continue
+    fi
+    if [ "$${bin}" != "$(command -v omnigent)" ]; then
+      mkdir -p "$${HOME}/.local/bin" || return 1
+      ln -sfn "$${bin}" "$${HOME}/.local/bin/omnigent" || return 1
+      if [ -x "$${bin%/*}/omni" ]; then
+        ln -sfn "$${bin%/*}/omni" "$${HOME}/.local/bin/omni" || return 1
+      fi
+      hash -r
+    fi
+    return 0
+  done < <(type -aP omnigent)
+  return 1
+}
+
+mkdir -p "$${MODULE_DIR}"
+if [ -n "$${ARG_REQUIREMENTS_GZ_B64}" ]; then
+  echo -n "$${ARG_REQUIREMENTS_GZ_B64}" | base64 -d | gzip -dc > "$${REQUIREMENTS_FILE}"
 fi
 
-if ! command -v uv >/dev/null 2>&1; then
-  echo "ERROR: uv installation failed. Install from https://docs.astral.sh/uv/getting-started/installation/, then rerun." >&2
-  exit 1
+if use_installed_omnigent; then
+  printf "%s omnigent %s is already installed\n" "$${BOLD}" "$${ARG_OMNIGENT_VERSION}"
+else
+  if [ -z "$${ARG_REQUIREMENTS_GZ_B64}" ]; then
+    echo "ERROR: omnigent $${ARG_OMNIGENT_VERSION} is not installed and the module has no hashes for it. Set omnigent_requirements or preinstall it in the image." >&2
+    exit 1
+  fi
+
+  if ! command -v uv >/dev/null 2>&1; then
+    printf "%s Installing uv %s\n" "$${BOLD}" "$${UV_VERSION}"
+    install_uv
+  fi
+  printf "%s Found uv: %s\n" "$${BOLD}" "$(uv --version)"
+
+  printf "%s Installing omnigent %s\n" "$${BOLD}" "$${ARG_OMNIGENT_VERSION}"
+  UV_VENV_CLEAR=1 uv venv --quiet --python 3.12 "$${VENV_DIR}"
+  uv pip install --quiet --python "$${VENV_DIR}/bin/python" --require-hashes --only-binary :all: -r "$${REQUIREMENTS_FILE}"
+
+  mkdir -p "$${HOME}/.local/bin"
+  ln -sfn "$${VENV_DIR}/bin/omnigent" "$${HOME}/.local/bin/omnigent"
+  ln -sfn "$${VENV_DIR}/bin/omni" "$${HOME}/.local/bin/omni"
+  hash -r
+  cp "$${REQUIREMENTS_FILE}" "$${VENV_DIR}/requirements.lock"
+
+  if ! use_installed_omnigent; then
+    echo "ERROR: expected omnigent $${ARG_OMNIGENT_VERSION} but found: $(omnigent --version). Check that omnigent_requirements pins the same version." >&2
+    exit 1
+  fi
+  printf "%s Installed omnigent: %s\n" "$${BOLD}" "$(omnigent --version)"
 fi
-
-printf "%s Found uv: %s\n" "$${BOLD}" "$(uv --version)"
-
-# Install omnigent via official installer
-INSTALL_ARGS="--non-interactive"
-if [ -n "$${ARG_OMNIGENT_VERSION}" ]; then
-  INSTALL_ARGS="$${INSTALL_ARGS} --version $${ARG_OMNIGENT_VERSION}"
-fi
-printf "%s Installing omnigent%s\n" "$${BOLD}" "$${ARG_OMNIGENT_VERSION:+ $${ARG_OMNIGENT_VERSION}}"
-# shellcheck disable=SC2086
-curl -fsSL https://omnigent.ai/install.sh | sh -s -- $${INSTALL_ARGS}
-
-export PATH="$${HOME}/.local/bin:$${PATH}"
-
-printf "%s Installed omnigent: %s\n" "$${BOLD}" "$(omnigent --version)"
 
 # Configure client to point to the local server
-omnigent config set server=http://localhost:$${ARG_PORT}
+omnigent config set --global server=http://localhost:$${ARG_PORT}
 
 # Write server config file if provided
 if [ "$${ARG_WRITE_SERVER_CONFIG}" = "true" ]; then
